@@ -56,7 +56,7 @@
       mode: MODES.find(m => m.toLowerCase() === raw) || MODES[Number(raw)] || 'Patrol',
       speed: number('speed', 80, 20, 800), gait: number('gait', 8, 2, 24), scale: number('scale', 100, 30, 350),
       radius: number('radius', 100, 45, 240), count: Math.round(number('count', 1, 1, 10)),
-      shade: flag('shade'), moods: flag('moods'), dock: flag('dock'), tap: flag('tap'), drag: flag('drag'), corner: flag('corner')
+      shade: flag('shade'), moods: flag('moods'), dock: flag('dockMode'), tap: flag('tap'), drag: flag('drag'), corner: flag('corner')
     };
   }
   const SETTING_KEYS = ['mode', 'speed', 'gait', 'scale', 'radius', 'count', 'shade', 'moods', 'dock', 'tap', 'drag', 'corner'];
@@ -365,11 +365,11 @@
   }
   function tryEat(c) {
     const T = now();
-    if (!nextEat) nextEat = T + between(9000, 16000);
+    if (!nextEat) nextEat = T + between(6000, 12000);
     if (T < nextEat) return false;
     const e = loneDockApp(c);
     if (!e) return false;
-    if (random() < 0.3) { nextEat = T + between(4000, 8000); return false; }
+    if (random() < 0.2) { nextEat = T + between(3000, 6000); return false; }
     return startEat(c, e);
   }
   function beginEat(c) {
@@ -392,6 +392,7 @@
       overlay.addSubview_(copy);
       e.art.setHidden_(true);
       eat = { cat: c, art: e.art, copy, inner, rect: r, step: -1 };
+      log('Tilcayo: Dock snack started');
       c.x = clamp(r[0] + r[2] / 2, dock.left, dock.right); c.y = dock.y;
       c.view.setCenter_([c.x, c.y]);
       set(c, 'eat', EAT_MS);

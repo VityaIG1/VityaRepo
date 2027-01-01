@@ -10,7 +10,7 @@
    "description": "Bring up to ten Tilcayo cats to your Home Screen. Pick them up, sit them on icons, watch them roam, nap on the Dock, do parkour and nibble your sole Dock app. Ideas or feedback? Message @VityaV on Telegram.",
    "section": "Home Screen",
    "file": "packages/com.vityaig1.tilcayo-2.1.json",
-   "sha256": "e30a73a75ad2eb4ed20fa0e466d33057dfbcf964ef517b6c9b1363f5b6565257",
+   "sha256": "7b1095aa45bd67700c2669e261ea9a2ec3ef9bcad73d4d4c59776499f28ebb2f",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],

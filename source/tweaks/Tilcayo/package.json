@@ -7,7 +7,7 @@
   "description": "Bring up to ten Tilcayo cats to your Home Screen. Pick them up, sit them on icons, watch them roam, nap on the Dock, do parkour and nibble your sole Dock app. Ideas or feedback? Message @VityaV on Telegram.",
   "prefs": [
     {
-      "key": "dock",
+      "key": "dockMode",
       "title": "Dock mode",
       "kind": "switch",
       "default": true

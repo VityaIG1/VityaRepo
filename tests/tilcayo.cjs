@@ -33,6 +33,9 @@ assert.deepEqual([count.kind, count.min, count.max, count.step, count.default], 
 const scale = pkg.prefs.find(p => p.key === 'scale');
 assert(scale.min >= 30 && scale.max >= 300);
 assert(!pkg.prefs.some(p => p.key === 'followIcons' || p.key === 'starRepo'));
+const dockMode = pkg.prefs.find(p => p.key === 'dockMode');
+assert.deepEqual([dockMode.kind, dockMode.default], ['switch', true], 'Dock mode is on by default');
+assert(!pkg.prefs.some(p => p.key === 'dock'), 'old Dock key is gone');
 assert(script.includes('function beginEat') && script.includes("'eatGo'") && script.includes('function endEat'), 'Dock snack code is present');
 assert(!pkg.prefs.some(p => /eat|snack/i.test(p.key + ' ' + p.title)), 'Dock snack has no settings switch');
 console.log('Tilcayo 2.1: catalog, checksum, settings, assets, Dock snack and script syntax OK');
