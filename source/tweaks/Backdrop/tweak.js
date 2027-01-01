@@ -11,7 +11,9 @@
 //    the Home Screen back to the previous page. A short release springs the drop back to the edge.
 //  * The settings screen is drawn in code in Material style and opened from the tweak's settings
 //    ("Backdrop settings screen: Open"). The Light / Dark theme recolors it live, without a restart.
-//  * JinSB runs a source script in SpringBoard; a tweak for one app needs "app" in its package.json.
+//  * JinSB runs a source script in SpringBoard; a tweak for one app needs "app" in its package.json. The Apps card
+//    on the settings screen writes such a package for any installed app the user picks, and the same script then
+//    runs inside that app: the gesture pops its navigation stack or dismisses the presented screen.
 (() => {
   'use strict';
 
@@ -125,7 +127,27 @@
   const threshold = () => viewW * mix(0.30, 0.10, (config.sensitivity - 20) / 80);
 
   // ---------- the screen ----------
+  const mainBundle = () => { try { const b = klass('NSBundle').mainBundle(); return String((b && b.bundleIdentifier()) || ''); } catch (_) { return ''; } };
+  const inApp = () => { const id = mainBundle(); return !!id && id !== 'com.apple.springboard'; };
+  function topController(root) {
+    let c = root;
+    for (let i = 0; c && i < 16; i++) {
+      const p = read(c, 'presentedViewController'); if (p) { c = p; continue; }
+      const sel = read(c, 'selectedViewController'); if (sel && !same(sel, c)) { c = sel; continue; }
+      break;
+    }
+    return c;
+  }
+  function appHost() {
+    const app = klass('UIApplication').sharedApplication();
+    const key = read(app, 'keyWindow') || toList(read(app, 'windows'))[0];
+    if (!key) return null;
+    const root = read(key, 'rootViewController'); if (!root) return null;
+    const scene = read(key, 'windowScene');
+    return { root, controller: topController(root) || root, scene, app };
+  }
   function home() {
+    if (inApp()) return appHost();
     const app = klass('UIApplication').sharedApplication();
     if (has(app, 'accessibilityFrontMostApplication')) {
       const front = app.accessibilityFrontMostApplication();
@@ -377,7 +399,20 @@
     else read(s, 'setContentOffset:', [next, off[1]]);
     return true;
   }
+  function appBack() {
+    const app = klass('UIApplication').sharedApplication();
+    const key = read(app, 'keyWindow') || toList(read(app, 'windows'))[0];
+    const root = read(key, 'rootViewController'); if (!root) return false;
+    const top = topController(root);
+    if (top && !same(top, root) && has(top, 'dismissViewControllerAnimated:completion:')) { top.dismissViewControllerAnimated_completion_(true, null); return true; }
+    for (const c of [top, root]) {
+      const stack = toList(read(c, 'viewControllers'));
+      if (stack.length > 1 && has(c, 'popViewControllerAnimated:')) { c.popViewControllerAnimated_(true); return true; }
+    }
+    return false;
+  }
   function performBack() {
+    if (inApp()) { safe(() => { log(appBack() ? 'Backdrop: back in ' + mainBundle() : 'Backdrop: nothing to go back to'); }); return; }
     safe(() => {
       const h = home(); if (!h) return;
       if (folderOpen() && closeFolder(sbIcons())) { log('Backdrop: closed the folder'); return; }
@@ -390,6 +425,7 @@
   // ---------- window ----------
   // Is SpringBoard the app in front? In a third-party app the edge swipe belongs to iOS itself.
   function springboardFront() {
+    if (inApp()) return true;
     try {
       const app = klass('UIApplication').sharedApplication();
       if (!has(app, 'accessibilityFrontMostApplication')) return true;
@@ -398,13 +434,17 @@
       return String(front.bundleIdentifier()) === 'com.apple.springboard';
     } catch (_) { return true; }
   }
+  function currentScene() {
+    if (inApp()) { const h = appHost(); return h && h.scene; }
+    const app = klass('UIApplication').sharedApplication();
+    const mgr = read(app, 'windowSceneManager');
+    return read(mgr, 'embeddedDisplayWindowScene') || read(mgr, 'activeDisplayWindowScene');
+  }
   function probe() {
     config = settings();
     if (!switched || !config.enabled) { hideAll(); return; }
     if (panel) { hideWin(); return; }
-    const app = klass('UIApplication').sharedApplication();
-    const mgr = read(app, 'windowSceneManager');
-    const scene = read(mgr, 'embeddedDisplayWindowScene') || read(mgr, 'activeDisplayWindowScene');
+    const scene = currentScene();
     if (!scene) { hideWin(); return; }
     if (!ensureWin(scene)) return;
     if (!ensureStrips(scene)) return;
@@ -493,6 +533,68 @@
     if (strips) { strips.left.setHidden_(true); strips.right.setHidden_(true); }
   }
   function hideAll() { closePanel(); hideWin(); stopDriver(); }
+
+  // ---------- apps: a package for any app the user picks ----------
+  let appCache = null, appCacheAt = -Infinity;
+  function installedDir() {
+    const docs = String(pref('_documents') || '');
+    return docs ? docs.replace(/\/Documents$/, '/Library/Application Support/sources/installed') : '';
+  }
+  function appId(bundle) { return 'com.vityaig1.backdrop.' + String(bundle).replace(/[^A-Za-z0-9._-]/g, '-'); }
+  function appAdded(bundle) {
+    const dir = installedDir(); if (!dir) return false;
+    try { return !!read(klass('NSFileManager').defaultManager(), 'fileExistsAtPath:', dir + '/' + appId(bundle) + '.json'); } catch (_) { return false; }
+  }
+  function installedApps() {
+    if (inApp()) return [];
+    const t = now();
+    if (appCache && t - appCacheAt < 30000) return appCache;
+    const out = [];
+    try {
+      const ws = read(klass('LSApplicationWorkspace'), 'defaultWorkspace');
+      const all = toList(read(ws, 'allInstalledApplications') || read(ws, 'installedApplications'));
+      for (const a of all) {
+        const id = String(read(a, 'bundleIdentifier') || '');
+        if (!id || id === 'com.apple.springboard' || id === 'com.34306.jinsb') continue;
+        out.push({ id, name: String(read(a, 'localizedName') || read(a, 'localizedShortName') || id) });
+      }
+      out.sort((x, y) => x.name.localeCompare(y.name));
+    } catch (_) {}
+    appCache = out; appCacheAt = t;
+    return out;
+  }
+  function enableInJinSB(id) {
+    try {
+      const docs = String(pref('_documents') || ''); if (!docs) return false;
+      const prefsDir = docs.replace(/\/Documents$/, '/Library/Preferences');
+      const fm = klass('NSFileManager').defaultManager();
+      const files = toList(read(fm, 'contentsOfDirectoryAtPath:error:', prefsDir, null)).map(String);
+      const plist = files.find(f => /\.plist$/.test(f)); if (!plist) return false;
+      const path = prefsDir + '/' + plist;
+      const d = klass('NSMutableDictionary').dictionaryWithContentsOfFile_(path); if (!d) return false;
+      d.setObject_forKey_(klass('NSNumber').numberWithBool_(true), 'tweak.' + id);
+      return !!read(d, 'writeToFile:atomically:', path, true);
+    } catch (_) { return false; }
+  }
+  function addAppFor(bundle) {
+    const dir = installedDir(); if (!dir) { log('Backdrop: JinSB folder is not available'); return false; }
+    try {
+      const data = read(klass('NSData'), 'dataWithContentsOfFile:', dir + '/com.vityaig1.backdrop.json');
+      if (!data) { note(new Error('the installed Backdrop package was not found')); return false; }
+      const own = read(klass('NSJSONSerialization'), 'JSONObjectWithData:options:error:', data, 0, null);
+      if (!own) { note(new Error('the installed Backdrop package cannot be read')); return false; }
+      const id = appId(bundle), m = klass('NSMutableDictionary').dictionaryWithDictionary_(own);
+      if (!m) return false;
+      m.setObject_forKey_(id, 'id'); m.setObject_forKey_(bundle, 'app');
+      m.setObject_forKey_(klass('NSNumber').numberWithDouble_(now() / 1000), 'installed');
+      const out = read(klass('NSJSONSerialization'), 'dataWithJSONObject:options:error:', m, 0, null);
+      if (!out) { note(new Error('the package for the app cannot be built')); return false; }
+      if (!read(out, 'writeToFile:atomically:', dir + '/' + id + '.json', true)) { note(new Error('the package for the app cannot be saved')); return false; }
+      const on = enableInJinSB(id);
+      log('Backdrop: added to ' + bundle + (on ? ' (on)' : ' (switch it on in JinSB Apps)'));
+      return true;
+    } catch (error) { note(error); return false; }
+  }
 
   // ---------- settings screen ----------
   const ACTION = 'vigBackdropAction:';
@@ -672,6 +774,23 @@
     text(c2, 'Theme', [22, 58, 120, 24], 16, 0.3, pal.on);
     segment(c2, [22, 90, cw - 44, 48], ['Dark', 'Light'], st.theme, pal, v => switchTheme(v));
     y += 156 + 14;
+    // Apps card: add Backdrop to any installed app
+    const apps = installedApps();
+    if (apps.length) {
+      const ah = 78 + apps.length * 46, ca = card(scroll, [M, y, cw, ah], pal);
+      text(ca, 'Apps', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
+      text(ca, 'Tap an app to add Backdrop, then Inject it in JinSB · Apps', [22, 44, cw - 44, 20], 12.5, 0, pal.onVar);
+      apps.forEach((a, i) => {
+        const added = appAdded(a.id), rw = cw - 28;
+        const row = klass('UIView').alloc().initWithFrame_([14, 74 + i * 46, rw, 40]);
+        row.setBackgroundColor_(rgba(pal.surface2, 1)); round(row, 20);
+        ca.addSubview_(row);
+        text(row, a.name, [16, 8, rw - 116, 24], 15, 0.3, pal.on);
+        pill(row, [rw - 96, 6, 88, 28], added ? 'Added' : 'Add', added ? pal.surface : pal.accent, added ? pal.onVar : pal.onAccent,
+          () => { if (added) return; addAppFor(a.id); renderPanel(false); });
+      });
+      y += ah + 14;
+    }
     // Preview card
     const c3 = card(scroll, [M, y, cw, 200], pal);
     text(c3, 'Preview', [22, 16, cw - 44, 26], 20, 0.3, pal.on);

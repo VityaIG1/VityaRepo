@@ -4,7 +4,7 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Gestures",
-  "description": "Material edge-swipe back gesture: a glass teardrop with an arrow follows your finger from the screen edge, closes folders, leaves the App Switcher and turns Home Screen pages back.",
+  "description": "Material edge-swipe back gesture: a glass drop with an arrow follows your finger from the screen edge. Works on the Home Screen and, added to an app from the settings screen, inside that app.",
   "prefs": [
     {
       "key": "enabled",
