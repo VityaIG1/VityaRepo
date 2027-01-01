@@ -247,8 +247,8 @@
       if (L.lobes) for (const v of L.lobes) { v.setHidden_(true); v.setAlpha_(0); }
       return;
     }
-    // The cookie stretches a little along the drag, the way the teardrop used to.
-    const stretch = clamp(1 + ((Number.isFinite(m.D) ? m.D : r) / r - 1) * 0.12, 1, 1.28);
+    // The cookie keeps its round Material 3 shape: it never stretches sideways while dragging.
+    const stretch = 1;
     const body = rgba(pal.dropFill, pal.dropFill[3]);
     const ringOn = m.ring > 0.02, pad = Math.max(2, r * 0.16);
     L.ring.setHidden_(!ringOn); L.ring.setAlpha_(ringOn ? m.alpha * clamp(m.ring, 0, 1) : 0);
@@ -294,10 +294,12 @@
     const t = now();
     if (g) {
       if (g.phase === 'drag') {
-        const R = dropRadius();
-        const tx = clamp(g.fx - g.dir * R * 0.35, R * 0.62, viewW - R * 0.62);
-        const ty = clamp(g.fy, safeTop + R * 1.1, viewH - safeBottom - R * 1.1);
-        g.cx += (tx - g.cx) * 0.45; g.cy += (ty - g.cy) * 0.45;
+        // The cookie stays anchored to the edge where the swipe began: it leans only a little inward
+        // as the drag grows and barely follows the finger vertically.
+        const R = dropRadius(), pn = clamp(g.p, 0, 1);
+        const tx = g.edge + g.dir * R * (0.62 + 0.45 * pn);
+        const ty = clamp(g.y0 + (g.fy - g.y0) * 0.16, safeTop + R * 1.1, viewH - safeBottom - R * 1.1);
+        g.cx += (tx - g.cx) * 0.22; g.cy += (ty - g.cy) * 0.16;
         g.alpha = Math.min(1, g.alpha + 0.24);
         g.ring += ((g.armed ? 1 : 0) - g.ring) * 0.35;
         if (t - g.lt > 70) g.v *= 0.82;
