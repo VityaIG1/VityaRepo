@@ -74,12 +74,8 @@
     {
       "key": "starRepo",
       "title": "Star VityaRepo on GitHub",
-      "kind": "choice",
-      "options": [
-        "GitHub",
-        "Open Repository"
-      ],
-      "default": "GitHub"
+      "kind": "switch",
+      "default": false
     }
   ]
 }

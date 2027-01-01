@@ -89,8 +89,8 @@ function testCat(mode, compositor = false, effects = false) {
     perches:()=>perches, hops:()=>hops, air:()=>air, snakeGap:()=>snakeGap, makeHops, rememberLanding, recent:()=>recentLandings.length });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
-    prefs.starRepo='Open Repository'; j.change(); j.change();
-    assert.equal(prefs.starRepo,'GitHub'); assert.deepEqual(opened,['https://github.com/VityaIG1/VityaRepo']);
+    prefs.starRepo=true; j.change(); j.change();
+    assert.equal(prefs.starRepo,false); assert.deepEqual(opened,['https://github.com/VityaIG1/VityaRepo']);
     const wait = (name,timeout=18) => {
       for(let i=0;i<timeout*40;i++){if(physics.state()===name)return; j.advance(.025);}
       assert.fail(`expected ${name}, got ${physics.state()}: ${j.lines}`);
@@ -370,5 +370,5 @@ assert(!packages[0].prefs.some(p=>p.key==='paws'));
 assert(!packages[0].script.includes('paw-'));
 for (const compositor of [false,true]) testCat('Patrol', compositor, true);
 assert.equal(packages[0].prefs.find(p=>p.key==='followIcons').default,false);
-assert.deepEqual(packages[0].prefs.filter(p=>p.kind==='note').map(p=>p.key),['menuPlay','menuParade','menuMotion','menuLook']);
+assert.deepEqual(packages[0].prefs.filter(p=>p.kind==='note').map(p=>p.key),[]);
 console.log('Tilcayo 1.0: package integrity, movement, late/sparse Dock parkour and sleep, icon snake, folders, label restoration, spacing, throttling and speed guard OK');

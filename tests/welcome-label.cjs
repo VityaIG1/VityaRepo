@@ -8,7 +8,7 @@ assert.deepEqual(fs.readFileSync('repo/'+entry.icon),fs.readFileSync(base+'icon.
 const pkg=JSON.parse(bytes), sprite=fs.readFileSync(base+'badge.png');
 assert(pkg.script.includes(sprite.toString('base64')));
 assert(!pkg.prefs.some(p=>p.key==='tip' || p.key==='template'),'no top greeting note or template row in tweak prefs');
-assert.equal(pkg.prefs.at(-1).kind,'choice','Star on GitHub uses choice button');
+assert.equal(pkg.prefs.at(-1).kind,'switch','Star on GitHub uses a momentary switch');
 const probe=pkg.script.replace('  setupActions();','  Object.assign(probe,{greeting,expand,hex,rgb,cycle,resolved});\n  setupActions();');
 
 function simulate({resident=true,stored=new Map(),atria=false,withFirstPage=true,bundle='com.apple.springboard'}={}) {
@@ -121,8 +121,8 @@ for(const resident of [true,false]) {
   assert.equal(banner.kids[0].frame()[2],36,'larger default leading image');
   s.night(); assert.equal(f.resolved('%GREETING% · %TIMEZONE%'),'Good Night · PST');
   assert.deepEqual(s.calls,{},'no SpringBoard or UIControl hooks');
-  s.keys.set('starRepo','Open Repository'); s.change(); s.change();
-  assert.deepEqual(s.opened,['https://github.com/VityaIG1/VityaRepo']); assert.equal(s.keys.get('starRepo'),'GitHub');
+  s.keys.set('starRepo',true); s.change(); s.change();
+  assert.deepEqual(s.opened,['https://github.com/VityaIG1/VityaRepo']); assert.equal(s.keys.get('starRepo'),false);
   // App Switcher & folder hide banner immediately on next refresh
   s.switcher(true,2); s.advance(.3); assert(banner.isHidden(),'hidden in App Switcher');
   s.switcher(false,1); s.advance(.3); assert(!banner.isHidden(),'restored after App Switcher');
@@ -145,6 +145,9 @@ for(const resident of [true,false]) {
   s.ctl.child.child.dismissViewControllerAnimated_completion_(); s.imageWrites(true); s.click(s.find('Save'));
   assert.equal(s.ctl.child,null); assert.equal(banner.kids[1].str,'Hello iPhone13,2');
   assert.equal(banner.kids[0].img.name,'chosen file');
+  s.click(banner); assert(s.ctl.child,'editor reopens after saving'); s.click(s.find('Cancel'));
+  s.click(banner); assert(s.ctl.child,'editor reopens after cancellation'); s.ctl.child.dismissViewControllerAnimated_completion_();
+  s.advance(.3); s.click(banner); assert(s.ctl.child,'editor recovers after external dismissal'); s.click(s.find('Cancel'));
   const start=banner.kids[1].fg; s.advance(.2); assert.notDeepEqual(banner.kids[1].fg,start);
   s.front('test.app'); s.advance(.35); assert(banner.isHidden()); assert.equal(s.queue.size,1);
   s.front(null); s.advance(.35); assert(!banner.isHidden());

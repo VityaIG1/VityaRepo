@@ -7,11 +7,6 @@
   "description": "Pick up a playful Home Screen cat, watch it flip and nap on the Dock, or let apps and folders parade behind it.",
   "prefs": [
     {
-      "key": "menuPlay",
-      "title": "Play styles",
-      "kind": "note"
-    },
-    {
       "key": "dock",
       "title": "Dock show · acrobatics, parkour & naps",
       "kind": "switch",
@@ -22,16 +17,6 @@
       "title": "Icon parade · apps & folders follow",
       "kind": "switch",
       "default": false
-    },
-    {
-      "key": "menuParade",
-      "title": "Parade needs Dock off and speed below 700 pt/s.",
-      "kind": "note"
-    },
-    {
-      "key": "menuMotion",
-      "title": "Roaming & motion",
-      "kind": "note"
     },
     {
       "key": "mode",
@@ -88,11 +73,6 @@
       "default": true
     },
     {
-      "key": "menuLook",
-      "title": "Size & shadows",
-      "kind": "note"
-    },
-    {
       "key": "scale",
       "title": "Cat size (%)",
       "kind": "slider",
@@ -119,12 +99,8 @@
     {
       "key": "starRepo",
       "title": "Star VityaRepo on GitHub",
-      "kind": "choice",
-      "options": [
-        "GitHub",
-        "Open Repository"
-      ],
-      "default": "GitHub"
+      "kind": "switch",
+      "default": false
     }
   ]
 }

@@ -1306,9 +1306,9 @@
     if (has(sb,'applicationOpenURL:')) sb.applicationOpenURL_(url);
   }
   function checkRepoSwitch() {
-    if (openingRepo || typeof setPref !== 'function' || String(pref('starRepo') || '') !== 'Open Repository') return;
+    if (openingRepo || typeof setPref !== 'function' || !/^(true|1|yes|on)$/i.test(String(pref('starRepo')))) return;
     openingRepo = true;
-    try { setPref('starRepo','GitHub'); openRepo(); }
+    try { setPref('starRepo',false); openRepo(); }
     finally { openingRepo = false; }
   }
   function monitor() { if (!probeTimer) probeTimer = every(0.45, () => guarded(probe)); }

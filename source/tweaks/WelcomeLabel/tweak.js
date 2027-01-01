@@ -42,9 +42,9 @@
     if (has(sb,'applicationOpenURL:')) sb.applicationOpenURL_(url);
   }
   function checkRepoSwitch() {
-    if (openingRepo || typeof setPref !== 'function' || String(pref('starRepo') || '') !== 'Open Repository') return;
+    if (openingRepo || typeof setPref !== 'function' || !/^(true|1|yes|on)$/i.test(String(pref('starRepo')))) return;
     openingRepo = true;
-    try { setPref('starRepo','GitHub'); openRepo(); }
+    try { setPref('starRepo',false); openRepo(); }
     finally { openingRepo = false; }
   }
   const first = a => Array.isArray(a) ? a[0] : a && has(a,'count') && Number(a.count()) > 0 ? a.objectAtIndex_(0) : null;
@@ -97,7 +97,7 @@
     const v = match[1].toUpperCase();
     return '#' + (v.length === 3 ? [...v].map(x => x+x).join('') : v);
   }
-  let style;
+  let style, measuredKey='', measuredWidth=0;
   function defaults() { return cls('NSUserDefaults').standardUserDefaults(); }
   function loadStyle() {
     if (style) return style;
@@ -381,7 +381,7 @@
     const active=(banner && !banner.isHidden() && loadStyle().rainbow) || (editor && preview && editor.rainbow);
     if (active && !hueTimer) hueTimer=every(.075,()=> safe(paintHue));
     if (!active && hueTimer) { hueTimer(); hueTimer=null; }
-    if (active) paintHue();
+
   }
   function restoreOriginal() {
     const current=replaced; replaced=null;
@@ -451,8 +451,12 @@
     const inset=h.root.safeAreaInsets(), safeTop=Number(inset[0]) || 0;
     const gap = 10, pad = 4;
     const maxW = Math.max(90, cw - 16);
-    const fit=title.sizeThatFits_([maxW - imgSize - gap - pad*2, height]);
-    const width=clamp(Math.ceil(Number(fit[0]) || (maxW - imgSize - gap - pad*2)) + imgSize + gap + pad*2 + 6, 90, maxW);
+    const availableWidth=maxW-imgSize-gap-pad*2;
+    const measure=JSON.stringify([lastText,fontKey,availableWidth,height]);
+    if (measure!==measuredKey) {
+      measuredWidth=Number(title.sizeThatFits_([availableWidth,height])[0]) || availableWidth; measuredKey=measure;
+    }
+    const width=clamp(Math.ceil(measuredWidth) + imgSize + gap + pad*2 + 6, 90, maxW);
 
     let x, y;
     if (target) {
@@ -518,22 +522,39 @@
   }
   function openEditor() {
     const h=home();
-    if (!h || editor || h.ctl.presentedViewController()) return;
+    if (!h) return;
+    if (editor) {
+      if (editor.opening || editor.ctl.presentingViewController()) return;
+      clearEditor();
+    }
+    if (h.ctl.presentedViewController()) return;
     const st=loadStyle();
     const ctl=cls('UIViewController').alloc().init();
-    ctl.setModalPresentationStyle_(1); ctl.setModalInPresentation_(true);
-    editor={ctl,view:ctl.view(),text:st.text,color:st.color,rainbow:st.rainbow, image:currentImage(),imageChanged:false};
+    ctl.setModalPresentationStyle_(0); ctl.setModalInPresentation_(true);
+    editor={ctl,view:ctl.view(),text:st.text,color:st.color,rainbow:st.rainbow, image:currentImage(),imageChanged:false,opening:true};
     editor.view.setBackgroundColor_(UIColor().systemBackgroundColor());
     editor.view.setAccessibilityViewIsModal_(true);
-    h.ctl.presentViewController_animated_completion_(ctl,true,null);
     const draft=editor;
-    after(.04,()=>safe(()=> { if (editor===draft) renderEditor('text'); }));
+    try {
+      renderEditor('text');
+      h.ctl.presentViewController_animated_completion_(ctl,true,null);
+      after(.25,()=>safe(()=> {
+        if (editor!==draft) return;
+        draft.opening=false;
+        if (!ctl.presentingViewController()) clearEditor();
+        else if (draft.mode==='text') { rememberDraft(); renderEditor('text'); }
+      }));
+    } catch (e) { clearEditor(); throw e; }
+  }
+  function clearEditor() {
+    editor=null; preview=null; picker=null; editorActions=[]; clockState();
   }
   function dismissEditor() {
     if (!editor) return;
-    const ctl=editor.ctl;
-    editor.view.endEditing_(true); editor=null; preview=null; picker=null; editorActions=[];
-    clockState(); if (ctl.presentingViewController()) ctl.dismissViewControllerAnimated_completion_(true,null);
+    const {ctl,view}=editor;
+    clearEditor();
+    try { view.endEditing_(true); }
+    finally { if (ctl.presentingViewController()) ctl.dismissViewControllerAnimated_completion_(false,null); }
   }
   function rememberDraft() {
     if (editor.field) editor.text=String(editor.field.text() || '').trim().slice(0,160);
