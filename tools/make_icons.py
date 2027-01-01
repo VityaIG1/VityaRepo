@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
 TOP, BOTTOM = (255, 234, 210), (255, 174, 100)  # pale peach to soft apricot
-BLUE, PALE = (61, 148, 255), (240, 245, 253)
+AMBER, CREAM, TERRACOTTA = (224, 124, 54), (255, 248, 236), (176, 72, 27)
 CARD = [236, 236, 788, 788]                # the repository card silhouette
 RADIUS, STROKE = 140, 34
 
@@ -45,9 +45,9 @@ def vitya_repo():
     def draw(d):
         for offset, alpha in ((70, 120), (35, 190)):                    # the two cards behind, down and to the right
             d.rounded_rectangle([px(CARD[0] + offset), px(CARD[1] + offset), px(CARD[2] + offset), px(CARD[3] + offset)],
-                                radius=px(RADIUS), fill=BLUE + (alpha,))
-        d.rounded_rectangle([px(CARD[0]), px(CARD[1]), px(CARD[2]), px(CARD[3])], radius=px(RADIUS), fill=PALE + (255,))
-        d.line([(px(390), px(430)), (px(512), px(650)), (px(634), px(430))], fill=(21, 104, 227, 255),
+                                radius=px(RADIUS), fill=AMBER + (alpha,))
+        d.rounded_rectangle([px(CARD[0]), px(CARD[1]), px(CARD[2]), px(CARD[3])], radius=px(RADIUS), fill=CREAM + (255,))
+        d.line([(px(390), px(430)), (px(512), px(650)), (px(634), px(430))], fill=TERRACOTTA + (255,),
                width=px(58), joint="curve")
     img = canvas()
     emblem = centred(draw)
