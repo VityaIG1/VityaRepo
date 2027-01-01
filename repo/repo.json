@@ -10,7 +10,7 @@
    "description": "A Home Screen cat with Dock parkour and an optional snake of app icons.",
    "section": "Home Screen",
    "file": "packages/com.vityaig1.tilcayo-1.0.json",
-   "sha256": "e4d5bff5e8ae26f5457de3fd635cd8b73d767bbfb126bc958107851eb556b0da",
+   "sha256": "e3e36be7811f2e9954ec515debb36c3a2a56a7abe901246aaab80972f71b840d",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],

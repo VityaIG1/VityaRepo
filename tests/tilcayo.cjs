@@ -40,11 +40,20 @@ function testCat(mode, compositor = false, effects = false) {
   const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ const t=Math.min(7, (j.clock()-curveAt)/60), a=Math.floor(t), b=Math.min(a+1, 7); return liveCurve ? liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)) : points.at(-1); }})});
   function v(name) {
     let children=[], parent=null, size=[0,0,0,0], hidden=false, alpha=1, tag=0, center=[];
+    let followerCurve=null, followerAt=0;
+    const followerLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.follower');followerAt=j.clock();followerCurve=curve;},removeAnimationForKey_:key=>{assert.equal(key,'Tilcayo.follower');followerCurve=null;}});
+    function displayedCenter(){
+      if(!followerCurve) return center.slice();
+      const ps=followerCurve.p, t=Math.min(ps.length-1,(j.clock()-followerAt)/(1000*followerCurve.duration)*(ps.length-1));
+      const k=Math.floor(t), a=ps[k], b=ps[Math.min(k+1,ps.length-1)];
+      return a.map((x,i)=>x+(b[i]-x)*(t-k));
+    }
     const obj=native({ name, setFrame_:r=>{size=r;center=[r[0]+r[2]/2,r[1]+r[3]/2];}, setBounds_:r=>{size=r;}, bounds:()=>size, window:()=>win, superview:()=>parent,
       addSubview_:o=>{children.push(o); o.parent_(obj);}, insertSubview_belowSubview_:(a,b)=>{children.splice(children.indexOf(b),0,a);a.parent_(obj);}, parent_:p=>{parent=p;}, removeFromSuperview:()=>{if(parent) parent.remove_(obj); parent=null;}, remove_:v=>{children=children.filter(o=>o!==v);},
       setHidden_:v=>{hidden=v;}, isHidden:()=>hidden, safeAreaInsets:()=>[20,0,24,0], setTag_:v=>{tag=v;}, tag:()=>tag, viewWithTag_:t=>children.find(o=>o.tag()===t),
       setUserInteractionEnabled_:v=>{assert.equal(v,false);}, setAccessibilityElementsHidden_:()=>{}, setAutoresizingMask_:()=>{}, setClipsToBounds_:()=>{}, setContentMode_:()=>{},
-      setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{center=[...p];if(name==='cat') points.push(center); else if(name==='copy'||name==='imageCopy') followerWrites++;}, center:()=>center.slice(), setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
+      setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{center=[...p];if(name==='cat') points.push(center); else if(name==='copy'||name==='imageCopy') followerWrites++;}, center:displayedCenter, followerAt:()=>followerAt, followerCurve:()=>followerCurve, setAlpha_:v=>{alpha=v;}, alpha:()=>alpha,
+      layer:()=>compositor && name==='cat' ? cLayer : compositor && (name==='copy'||name==='imageCopy') ? followerLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
       snapshotViewAfterScreenUpdates_:()=>{assert(alpha>.01,'take snapshot before hiding original'); const copy=v('copy'); copies.push(copy); return copy;},
       convertRect_fromView_:(b,under)=>under.pos, children:()=>children });
     return obj;
@@ -218,7 +227,8 @@ function testCat(mode, compositor = false, effects = false) {
     assert.equal(label.alpha(),0); assert.equal(folderLabel.alpha(),0); assert.equal(dockLabel.alpha(),1);
     const writes=followerWrites, scans=iconScans;
     j.advance(1.5);
-    assert(followerWrites-writes>8 && followerWrites-writes<=76,'throttled bridge writes');
+    if(compositor) assert.equal(followerWrites,writes,'compositor moves icons without bridge center writes');
+    else assert(followerWrites-writes>8 && followerWrites-writes<=156,'timer fallback updates both icons together');
     assert(iconScans-scans<=2,'no repeated full scans in the motion loop');
     assert.equal(copies.filter(c=>c.superview()).length,2);
     prefs.speed=700; j.change();
@@ -231,6 +241,26 @@ function testCat(mode, compositor = false, effects = false) {
     assert.notDeepEqual(Array.from(physics.xy()),catBefore,'the speed limit only applies to followers');
     prefs.speed=240; j.change(); j.advance(.22);
     assert.equal(copies.filter(c=>c.superview()).length,2,'slow down to resume without reinjecting');
+    if (compositor) {
+      const dense=Array.from({length:24},(_,i)=>mkIcon(25+(i%4)*88,86+Math.floor(i/4)*88));
+      iconPool=dense.map(e=>e.icon); folderPool=[]; physics.rescan();
+      j.advance(2.8);
+      const chain=copies.filter(c=>c.superview());
+      assert.equal(chain.length,24,'no missing tail on a dense page');
+      assert(chain.every(c=>c.followerCurve()),'every icon receives a native curve');
+      assert.equal(new Set(chain.map(c=>c.followerAt())).size,1,'all icons use the same compositor time');
+      const points=chain.map(c=>c.center());
+      const distances=points.slice(1).map((p,i)=>Math.hypot(p[0]-points[i][0],p[1]-points[i][1]));
+      assert(distances.every(d=>d>19 && d<48),`tail stays compact through turns: ${distances}`);
+      j.advance(.009);
+      assert(chain.every((c,i)=>Math.hypot(c.center()[0]-points[i][0],c.center()[1]-points[i][1])>.12),'all 24 interpolate between timer ticks');
+      const sameChain=chain.slice(); dense[0].under.setAlpha_(.8); physics.rescan(); j.advance(.45);
+      assert.deepEqual(copies.filter(c=>c.superview()),sameChain,'rescan keeps and does not regather the active chain');
+      assert.equal(dense[0].under.alpha(),0,'a system redraw does not leave a duplicate icon behind');
+      prefs.followIcons=false; j.change();
+      assert.equal(dense[0].under.alpha(),.8,'restore the most recent system opacity');
+      assert(chain.every(c=>!c.superview()&&!c.followerCurve()),'remove all native animations on disable');
+    }
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false);
     assert.equal(label.alpha(),.7); assert.equal(folderLabel.alpha(),1); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);

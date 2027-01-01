@@ -16,9 +16,11 @@
   let layer, keyframeClass, valueClass, nativeMotion = false, pathAt = -Infinity, shadeAt = -Infinity;
   let x = 0, y = 0, dx = 1, dy = 0, turnAt = 0, lane = 0, phase = 0, seed = 0x544c4359;
 
-  const SNAKE_LIMIT = 700, SNAKE_FRAME = 40, SNAKE_SCAN = 1000, SNAKE_SCALE = .75;
-  let snake = [], snakePending = [], snakePath = [], snakeGap = 0, snakeHead = 0, snakeLane = 0;
+  const SNAKE_LIMIT = 700, SNAKE_SCAN = 1400, SNAKE_SCALE = .75;
+  const SNAKE_REFRESH = 150, SNAKE_STEP = .065, SNAKE_SAMPLES = 4, SNAKE_KEY = 'Tilcayo.follower';
+  let snake = [], snakePending = [], snakePath = [], snakeGap = 0, snakeHead = 0;
   let snakeAt = -Infinity, snakeBottom = 0, snakeBroken = false, snakeReport = '', snakeEligible = 0;
+  let snakeQueueAt = -Infinity;
   const drivesSnake = c => !!c && c.followIcons && !c.dock && c.speed < SNAKE_LIMIT;
 
   let obstacles = [], perches = [], route = [], routeI = 0, routeAt = 0, dock = null, dockAt = -Infinity;
@@ -67,7 +69,7 @@
       resetDock(Date.now(), next.dock);
     }
     config = next;
-    pathAt = shadeAt = -Infinity;
+    pathAt = shadeAt = snakeAt = -Infinity;
     failures = 0; shadeBroken = false;
     return true;
   }
@@ -458,7 +460,7 @@
         appType: dockMode ? optionalClass('SBApplicationIcon') : null, i: 0 };
     }
     const { list, window, old, fresh, base, bottom, dockTypes } = scan;
-    const limit = Math.min(list.length,dockMode ? 208 : active ? 160 : 68);
+    const limit = Math.min(list.length,dockMode ? 208 : active ? 192 : 68);
     const end = Math.min(limit,scan.i + (dockMode && preparingParkour() ? 12 : active ? 8 : 4));
     while (scan.i < end) {
       const icon = list[scan.i++];
@@ -544,12 +546,13 @@
   function removeFollower(e) {
     restoreAlpha(e.under,e.alpha);
     for (const [view,alpha] of e.labels) restoreAlpha(view,alpha);
+    try { if (e.layer && e.curve) e.layer.removeAnimationForKey_(SNAKE_KEY); } catch (_) {}
     try { e.copy.removeFromSuperview(); } catch (_) {}
   }
   function stopSnake() {
     for (const e of snake) removeFollower(e);
     snake = []; snakePending = []; snakePath = []; snakeGap = 0; snakeHead = 0;
-    snakeAt = -Infinity; snakeLane = 0; snakeEligible = 0;
+    snakeAt = snakeQueueAt = -Infinity; snakeEligible = 0;
   }
   function snakeWork(fn) {
     try { fn(); } catch (error) {
@@ -613,42 +616,69 @@
     if (!copy) return null;
     const [left,top,fullW,fullH] = e.r, p = [left+fullW/2, top+fullH/2];
     const w = fullW*SNAKE_SCALE, h = fullH*SNAKE_SCALE;
-    const follower = { ...e, copy, p, alpha, w, h, start:0, labels:[] };
+    const follower = { ...e, copy, p, origin:p, alpha, w, h, joined:null, slot:null, curve:null, labels:[] };
     try {
       copy.setUserInteractionEnabled_(false);
       copy.setAccessibilityElementsHidden_(true);
       if (has(copy,'setContentMode:')) copy.setContentMode_(1);
       copy.setFrame_([p[0]-w/2,p[1]-h/2,w,h]);
       overlay.insertSubview_belowSubview_(copy,cat);
+      if (nativeMotion) {
+        try {
+          const l = copy.layer();
+          if (has(l,'addAnimation:forKey:') && has(l,'removeAnimationForKey:')) follower.layer = l;
+        } catch (_) {}
+      }
       e.under.setAlpha_(0);
       hideLabels(follower);
       return follower;
     } catch (_) { removeFollower(follower); return null; }
   }
+  function snakePoint() {
+    const inset = snakeGap/2;
+    return [clamp(x,area[0]+inset,area[0]+area[2]-inset),clamp(y,area[1]+inset,snakeBottom-inset)];
+  }
+  // Seed a virtual trail across the grid once; later icon scans never restart it.
   function seedSnake() {
-    snakeHead = 0;
-    if (!snake.length) { snakePath = []; return; }
-    const trail = [[[x,y],0]];
-    for (const e of snake) {
-      const [last,d] = trail[trail.length-1];
-      e.start = d + Math.max(.01,gap(last,e.p));
-      trail.push([e.p,e.start]);
+    const inset = snakeGap/2, left = area[0]+inset, right = area[0]+area[2]-inset;
+    const top = area[1]+inset, bottom = Math.max(top,snakeBottom-inset);
+    const head = snakePoint(), trail = [[head,0]];
+    const add = p => {
+      const [last,d] = trail.at(-1), length = gap(p,last);
+      if (length>.01) trail.push([p,d-length]);
+    };
+    const backward = dx>=0 ? left : right;
+    let side = Math.abs(head[0]-backward) >= snakeGap ? backward : (backward===left ? right : left);
+    let row = head[1], vertical = row-top > bottom-row ? -1 : 1, wrapped = false;
+    add([side,row]);
+    for (let i=0; i<snake.length+2 && -trail.at(-1)[1] < snakeGap*(snake.length+5)+size; i++) {
+      let next = clamp(row+vertical*(snakeGap+3),top,bottom);
+      if (Math.abs(next-row)<snakeGap*.7) {
+        // Cross to unused rows on the other side instead of doubling back on the same row.
+        if (wrapped) break;
+        wrapped = true; vertical *= -1;
+        next = clamp(head[1]+vertical*(snakeGap+3),top,bottom);
+        if (Math.abs(next-head[1])<snakeGap*.7 || Math.abs(next-row)<.01) break;
+      }
+      add([side,next]); side = side===left ? right : left;
+      add([side,next]); row = next;
     }
-    snakePath = trail.reverse().map(([p,d]) => [p,-d]);
-    snakeGap = clamp(Math.max(...snake.map(e => Math.max(e.w,e.h)))+3,22,68);
+    snakePath = trail.reverse(); snakeHead = 0;
   }
   function syncSnake(available) {
     snakeEligible = available.size;
     const count = snake.length;
     snake = snake.filter(e => {
       const f = available.get(e.id);
-      if (f && same(f.under,e.under) && same(f.icon,e.icon) && Number(e.under.alpha()) === 0 && Math.abs(f.r[2]-e.r[2]) < .5 && Math.abs(f.r[3]-e.r[3]) < .5) {
+      if (f && same(f.under,e.under) && same(f.icon,e.icon) && Math.abs(f.r[2]-e.r[2]) < .5 && Math.abs(f.r[3]-e.r[3]) < .5) {
+        const alpha = Number(e.under.alpha());
+        if (alpha>.01) { e.alpha = alpha; e.under.setAlpha_(0); hideLabels(e); }
         available.delete(e.id); return true;
       }
       removeFollower(e); return false;
     });
     const ordered = [];
-    let cursor = snake.length ? snake[snake.length-1].p : [x,y];
+    let cursor = snake.length ? snake[snake.length-1].origin : [x,y];
     while (available.size) {
       let best = null, dist = Infinity;
       for (const e of available.values()) {
@@ -659,45 +689,150 @@
       cursor = [best.r[0]+best.r[2]/2,best.r[1]+best.r[3]/2];
     }
     snakePending = ordered;
-    if (count !== snake.length) seedSnake();
+    if (count !== snake.length) snakeAt = -Infinity;
     if (!ordered.length) reportSnake();
   }
   function reportSnake() {
     const report = `${snake.length} moving / ${snakeEligible} eligible`;
     if (report !== snakeReport) { snakeReport = report; log('Tilcayo: icon snake', report); }
   }
+  function slotAt(e, at) {
+    const slot = e.slot;
+    return mix(slot.from,slot.to,ease((at-slot.at)/520));
+  }
+  function snakeTargets(history, traveled, at) {
+    const result = [];
+    let j = history.length-1, previous = null, previousOffset = 0, extra = 0;
+    const pointAt = target => {
+      while (j > snakeHead && history[j][1] > target) j--;
+      while (j+1 < history.length && history[j+1][1] < target) j++;
+      const [a,d] = history[j], [b,end] = history[j+1] || history[j];
+      const t = clamp((target-d)/Math.max(.001,end-d),0,1);
+      return [mix(a[0],b[0],t),mix(a[1],b[1],t)];
+    };
+    // Everyone samples the same trail; give tight reversals additional room.
+    for (const e of snake) {
+      const offset = slotAt(e,at);
+      const target = traveled-offset-extra;
+      let p = pointAt(target);
+      const minimum = Math.min(snakeGap*.75,(offset-previousOffset)*.88);
+      if (previous && minimum>0 && gap(p,previous)<minimum) {
+        for (let n=1;n<=9;n++) {
+          const shift = n*snakeGap*.16, candidate = pointAt(target-shift);
+          if (gap(candidate,previous)>=minimum) {
+            let lo = shift-snakeGap*.16, hi = shift;
+            for (let k=0;k<4;k++) {
+              const mid = (lo+hi)/2;
+              if (gap(pointAt(target-mid),previous)<minimum) lo = mid; else hi = mid;
+            }
+            extra += hi; p = pointAt(target-hi); break;
+          }
+        }
+      }
+      previous = p; previousOffset = offset;
+      const u = ease((at-e.joined)/650);
+      result.push([
+        clamp(mix(e.origin[0],p[0],u),area[0]+e.w/2,area[0]+area[2]-e.w/2),
+        clamp(mix(e.origin[1],p[1],u),area[1]+e.h/2,snakeBottom-e.h/2),
+      ]);
+    }
+    return result;
+  }
+  function renderSnake(now) {
+    const native = nativeMotion && snake.some(e=>e.layer);
+    const animate = native && now-snakeAt >= SNAKE_REFRESH;
+    if (!animate && native && snake.every(e=>e.layer)) return;
+    if (animate) snakeAt = now;
+    const last = snakePath.at(-1), p = snakePoint(), mark = [p,last[1]+gap(p,last[0])];
+    const history = mark[1] > last[1] ? snakePath.concat([mark]) : snakePath.slice();
+    const samples = [snakeTargets(history,mark[1],now)];
+    if (animate) {
+      const saved = [x,y,dx,dy,phase,lane,turnAt,seed,routeI];
+      let traveled = mark[1], prior = mark[0];
+      try {
+        for (let k=1; k<=SNAKE_SAMPLES; k++) {
+          const at = now+k*SNAKE_STEP*1000;
+          advance(SNAKE_STEP,at,true);
+          const p = snakePoint(); traveled += gap(p,prior);
+          history.push([p,traveled]); prior = p;
+          samples.push(snakeTargets(history,traveled,at));
+        }
+      } finally { [x,y,dx,dy,phase,lane,turnAt,seed,routeI] = saved; }
+    }
+    const values = new Map();
+    const pointValue = p => {
+      const key = p.map(v=>Math.round(v*2)).join('/');
+      if (!values.has(key)) values.set(key,valueClass.valueWithCGPoint_(p));
+      return values.get(key);
+    };
+    for (let i=0;i<snake.length;i++) {
+      const e = snake[i], to = samples[0][i];
+      if (native && e.layer) {
+        if (!animate) continue;
+        try {
+          const ps = samples.map(row=>row[i]);
+          if (e.curve) {
+            const at = clamp((now-e.curve.at)/(SNAKE_STEP*1000),0,SNAKE_SAMPLES);
+            const k = Math.floor(at), a = e.curve.ps[k], b = e.curve.ps[Math.min(k+1,SNAKE_SAMPLES)];
+            ps[0] = [mix(a[0],b[0],at-k),mix(a[1],b[1],at-k)];
+          } else ps[0] = e.p;
+          if (ps.every(p=>gap(p,ps[0])<.4)) continue;
+          const animation = keyframeClass.animationWithKeyPath_('position');
+          animation.setValues_(ps.map(pointValue));
+          animation.setCalculationMode_('linear');
+          animation.setDuration_(SNAKE_STEP*SNAKE_SAMPLES);
+          animation.setRemovedOnCompletion_(false);
+          animation.setFillMode_('forwards');
+          e.layer.addAnimation_forKey_(animation,SNAKE_KEY);
+          e.curve = {at:now,ps}; e.p = ps.at(-1);
+          continue;
+        } catch (_) {
+          try { e.layer.removeAnimationForKey_(SNAKE_KEY); } catch (_) {}
+          e.layer = e.curve = null;
+        }
+      }
+      if (e.curve) {
+        try { e.layer.removeAnimationForKey_(SNAKE_KEY); } catch (_) {}
+        e.curve = null; e.p = e.origin;
+      }
+      if (gap(e.p,to)>=.4) { e.copy.setCenter_(to); e.p = to; }
+    }
+  }
   function moveSnake(now) {
-    const elapsed = now-snakeAt;
-    if (elapsed < SNAKE_FRAME-1) return;
-    snakeAt = now;
-    const previousCount = snake.length;
-    // Snapshot allocation is spread across ticks, not all at once when a page appears.
-    for (let i=0; i<2 && snakePending.length; i++) {
+    if (snakePending.length && now-snakeQueueAt>=19) {
+      snakeQueueAt = now;
       const next = snapshot(snakePending.shift());
       if (next) snake.push(next);
-      if (!snakePending.length) reportSnake();
+      if (!snakePending.length) {
+        for (const e of snake) if (e.joined===null) e.joined = now;
+        snakeAt = -Infinity; reportSnake();
+      }
     }
-    if (snake.length !== previousCount) seedSnake();
-    if (!snake.length || !snakePath.length) return;
-    const p = [x,y], last = snakePath[snakePath.length-1];
-    const traveled = last[1]+gap(p,last[0]), mark = [p,traveled];
-    if (traveled-last[1] >= 3) snakePath.push(mark);
-    const trim = traveled - Math.max(snake[snake.length-1].start, snakeGap*(snake.length+1)+size) - 140;
-    while (snakeHead+2 < snakePath.length && snakePath[snakeHead+1][1] < trim) snakeHead++;
-    if (snakeHead > 128) { snakePath = snakePath.slice(snakeHead); snakeHead = 0; }
-    let j = snakePath.length-1;
-    const blend = ease(traveled / Math.max(190,snakeGap*3));
-    const start = snake.length > 12 ? (snakeLane++ & 1) : 0, stride = snake.length > 12 ? 2 : 1;
-    for (let i=start; i<snake.length; i+=stride) {
+    if (!snake.length || snake[0].joined===null) return;
+    // Keep previously attached icons moving while a later scan is adding more.
+    const count = snake.findIndex(e=>e.joined===null);
+    for (let i=0;i<(count<0?snake.length:count);i++) {
       const e = snake[i];
-      const target = traveled - mix(e.start, size*.36 + snakeGap*(i+.55), blend);
-      while (j > snakeHead && snakePath[j][1] > target) j--;
-      const [a,d] = snakePath[j], [b,end] = snakePath[j+1] || mark;
-      const t = clamp((target-d)/Math.max(.001,end-d),0,1);
-      const nx = clamp(mix(a[0],b[0],t),area[0]+e.w/2,area[0]+area[2]-e.w/2);
-      const ny = clamp(mix(a[1],b[1],t),area[1]+e.h/2,snakeBottom-e.h/2);
-      if (Math.abs(e.p[0]-nx)+Math.abs(e.p[1]-ny) >= 1) { const next = [nx,ny]; e.copy.setCenter_(next); e.p = next; }
+      if (!e.slot) e.slot = {from:0,to:0,at:now};
     }
+    const waiting = count<0 ? [] : snake.splice(count);
+    try {
+      const spacing = clamp(Math.max(...snake.map(e=>Math.max(e.w,e.h)))+3,22,68);
+      snakeGap = spacing;
+      for (let i=0;i<snake.length;i++) {
+        const e = snake[i], to = size*.36 + spacing*(i+.55);
+        if (!e.slot.to) e.slot = {from:to,to,at:now};
+        else if (e.slot.to!==to) e.slot = {from:slotAt(e,now),to,at:now};
+      }
+      if (!snakePath.length) seedSnake();
+      const p = snakePoint(), last = snakePath.at(-1), length = gap(p,last[0]);
+      const traveled = last[1]+length;
+      if (length>=1) snakePath.push([p,traveled]);
+      const trim = traveled - snakeGap*(snake.length+9)-size-160;
+      while (snakeHead+2<snakePath.length && snakePath[snakeHead+1][1]<trim) snakeHead++;
+      if (snakeHead>128) { snakePath = snakePath.slice(snakeHead); snakeHead = 0; }
+      renderSnake(now);
+    } finally { snake.push(...waiting); }
   }
   function changeCorners(e, alpha) {
     if (!e.shade && alpha > 0) {
