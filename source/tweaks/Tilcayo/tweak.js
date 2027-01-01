@@ -96,7 +96,10 @@
   // ---------- views ----------
   function image(name) {
     if (!images[name]) {
-      if (!ART[name]) throw new Error('missing packaged image ' + name);
+      if (!ART[name]) {
+        if (name !== 'walk-0' && ART['walk-0']) return image('walk-0');
+        throw new Error('missing packaged image ' + name);
+      }
       const data = cls('NSData').alloc().initWithBase64EncodedString_options_(ART[name], 0);
       const value = data && cls('UIImage').imageWithData_(data);
       if (!value) throw new Error('could not load ' + name);
@@ -377,17 +380,23 @@
     if (!e) { set(c, 'rest', 240); return; }
     let copy = null;
     try {
-      const img = read(e.art, 'image');
-      if (!img) throw new Error('icon image unavailable');
       const r = e.r;
       copy = cls('UIView').alloc().initWithFrame_(r);
       copy.setClipsToBounds_(true);
       copy.setUserInteractionEnabled_(false);
       copy.setAccessibilityElementsHidden_(true);
-      const inner = cls('UIImageView').alloc().initWithImage_(img);
+      let inner = null;
+      if (has(e.art, 'snapshotViewAfterScreenUpdates:')) {
+        try { inner = e.art.snapshotViewAfterScreenUpdates_(false); } catch (_) { inner = null; }
+      }
+      if (!inner) {
+        const img = read(e.art, 'image') || read(e.art, '_image');
+        if (!img) throw new Error('icon image unavailable');
+        inner = cls('UIImageView').alloc().initWithImage_(img);
+      }
       inner.setFrame_([0, 0, r[2], r[3]]);
-      inner.setUserInteractionEnabled_(false);
-      inner.setAccessibilityElementsHidden_(true);
+      if (has(inner, 'setUserInteractionEnabled_')) inner.setUserInteractionEnabled_(false);
+      if (has(inner, 'setAccessibilityElementsHidden_')) inner.setAccessibilityElementsHidden_(true);
       copy.addSubview_(inner);
       overlay.addSubview_(copy);
       e.art.setHidden_(true);
@@ -467,7 +476,7 @@
   function draw(c, T) {
     const state = c.state, phase = clamp((T - c.t0) / Math.max(1, c.until - c.t0), 0, 1);
     const walking = state === 'walk' || state === 'dash' || state === 'eatGo';
-    const step = walking ? Math.floor((T - c.t0) * config.gait * (state === 'dash' ? 1.45 : 1) / 1000) % WALK.length : 0;
+    const step = walking ? (Math.abs(Math.floor((T - c.t0) * config.gait * (state === 'dash' ? 1.45 : 1) / 1000)) % WALK.length) || 0 : 0;
     const frame = WALK[step];
     if (frame !== c.frame) { c.view.setImage_(image(frame)); c.frame = frame; }
     let sx = 1, sy = 1, lift = 0, tilt = 0, sleep = 0;
