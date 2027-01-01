@@ -1,0 +1,12 @@
+{
+  "id": "com.vityaig1.appresolution",
+  "name": "AppResolution",
+  "version": "1.2.0",
+  "author": "VityaIG1",
+  "section": "Home Screen",
+  "description": "Hold an app icon, open AppResolution and type a resolution, WIDTHxHEIGHT such as 1080x1080. Apply keeps it for that app, Reset brings the full screen back. Also shows the version, folders and bundle ID, and changes the badge or clears caches. Idea from AppData by Fouad Raheb.",
+  "prefs": [
+    { "key": "swipe", "title": "Swipe Up on an Icon", "kind": "switch", "default": true },
+    { "key": "menu", "title": "Show in the Icon's Menu", "kind": "switch", "default": true }
+  ]
+}

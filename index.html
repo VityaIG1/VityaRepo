@@ -1,0 +1,200 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VityaRepo — источник твиков для jinsb</title>
+<meta name="description" content="Источник твиков для jinsb на iOS 27.0–27.2.1. AppResolution: своё разрешение приложения прямо с домашнего экрана.">
+<meta name="theme-color" content="#f2f2f7">
+<style>
+*,*::before,*::after{box-sizing:border-box}
+body{margin:0}
+:root{
+  --bg:#f2f2f7;--card:#fff;--ink:#111114;--muted:#6b6b73;--line:rgba(60,60,67,.14);
+  --blue:#0071e3;--blue-dark:#0062c4;--shadow:0 1px 2px rgba(16,16,22,.06),0 12px 32px -18px rgba(16,16,22,.35);
+  --sans:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif;
+  --mono:ui-monospace,SFMono-Regular,"JetBrains Mono",Menlo,Consolas,monospace;
+  --r:20px;
+}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--blue-dark);text-decoration:none}
+a:hover{text-decoration:underline}
+code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;border-radius:7px;word-break:break-word}
+:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+.wrap{max-width:1060px;margin:0 auto;padding:0 20px}
+
+.bar{position:sticky;top:0;z-index:5;backdrop-filter:saturate(180%) blur(20px);background:rgba(242,242,247,.82);border-bottom:1px solid var(--line)}
+.bar-in{display:flex;align-items:center;justify-content:space-between;gap:12px;height:56px}
+.logo{display:flex;align-items:center;gap:9px;font-weight:700;letter-spacing:-.01em;font-size:17px}
+.logo i{width:11px;height:11px;border-radius:50%;background:var(--blue);box-shadow:0 0 0 3px rgba(0,113,227,.16)}
+.bar-note{font-size:13px;color:var(--muted);text-align:right}
+
+.hero{display:grid;gap:36px;padding:44px 0 12px}
+.hero h1{margin:0 0 14px;font-size:clamp(30px,6vw,46px);line-height:1.05;letter-spacing:-.03em}
+.lead{margin:0;font-size:clamp(16px,2.4vw,18px);color:#3a3a40;max-width:46ch}
+.actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:24px}
+.btn{display:inline-flex;align-items:center;min-height:44px;padding:0 18px;border-radius:12px;border:1px solid transparent;background:var(--blue);color:#fff;font:600 15px/1 var(--sans);cursor:pointer}
+.btn:hover{background:#0064cc;text-decoration:none}
+.btn.ghost{background:rgba(255,255,255,.8);color:var(--ink);border-color:var(--line)}
+.btn.ghost:hover{background:#fff}
+.btn.small{min-height:40px;padding:0 14px;font-size:14px}
+
+.phone-wrap{display:grid;justify-items:center;gap:14px}
+.phone{width:min(236px,68vw);aspect-ratio:9/19;border-radius:42px;padding:9px;background:#0c0c0f;box-shadow:0 0 0 1px #2a2a30,var(--shadow);flex:none}
+.screen{position:relative;height:100%;border-radius:34px;overflow:hidden;display:flex;flex-direction:column;background:
+  radial-gradient(120% 70% at 20% 0%,#dfe7f5 0%,transparent 60%),
+  radial-gradient(90% 60% at 90% 100%,#cdd8ee 0%,transparent 55%),#e8ecf3}
+.status{display:flex;justify-content:space-between;align-items:center;padding:12px 20px 0;font:600 10px/1 var(--sans);color:#3c3c43}
+.status .sig{letter-spacing:.06em;opacity:.85}
+.stage{flex:1;display:grid;place-items:center;padding:10px 0 16px;min-height:0}
+.win{width:86%;aspect-ratio:1;display:grid;place-items:center;background:#fff;border-radius:14px;box-shadow:0 6px 18px -8px rgba(20,28,48,.45);transition:width .35s ease,aspect-ratio .35s ease,height .35s ease,border-radius .35s ease}
+.win span{font:500 10px/1 var(--mono);color:var(--muted)}
+.win.full{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+.chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);font:500 13px/1 var(--mono);cursor:pointer}
+.chip.is-on{background:var(--blue);border-color:var(--blue);color:#fff}
+.cap{margin:0;font-size:13px;color:var(--muted);text-align:center;max-width:34ch}
+
+.block{padding:38px 0}
+.block h2{margin:0 0 16px;font-size:clamp(21px,3.6vw,26px);letter-spacing:-.02em}
+.srcbox{display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:14px 16px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow)}
+.srcbox code{flex:1 1 260px;min-width:0;background:none;padding:0;font-size:14px;color:#26262c}
+.steps{margin:16px 0 0;padding:0;list-style:none;counter-reset:s;display:grid;gap:10px}
+.steps li{counter-increment:s;display:grid;grid-template-columns:30px 1fr;gap:12px;align-items:start;font-size:15px;color:#33333a}
+.steps li::before{content:counter(s);display:grid;place-items:center;width:26px;height:26px;border-radius:50%;background:#fff;border:1px solid var(--line);font:600 13px/1 var(--sans);color:var(--blue-dark)}
+.note{margin:14px 0 0;font-size:13.5px;color:var(--muted)}
+
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);box-shadow:var(--shadow);padding:20px}
+.tweak-head{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:center;padding-bottom:16px;border-bottom:1px solid var(--line)}
+.appicon{width:56px;height:56px;border-radius:14px;display:block}
+.tweak-head h3{margin:0;font-size:18px;letter-spacing:-.01em}
+.sub{margin:2px 0 0;font-size:13.5px;color:var(--muted)}
+.badge{align-self:start;padding:5px 10px;border-radius:999px;background:rgba(26,163,74,.12);color:#0f7a37;font:600 12px/1 var(--sans);white-space:nowrap}
+.list{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:9px;font-size:15px;color:#33333a}
+.list li{display:grid;grid-template-columns:96px 1fr;gap:12px}
+.list b{font-weight:600;color:var(--ink)}
+.status-note{margin:16px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted)}
+.ver{font:500 14px/1 var(--mono);color:var(--muted);padding-left:6px;vertical-align:middle}
+
+.foot{border-top:1px solid var(--line);margin-top:26px;padding:26px 0 40px;font-size:13.5px;color:var(--muted);display:grid;gap:6px}
+.foot p{margin:0}
+
+@media (min-width:820px){
+  .hero{grid-template-columns:1.1fr .9fr;align-items:center;gap:48px;padding:64px 0 20px}
+  .list li{grid-template-columns:120px 1fr}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto}}
+</style>
+</head>
+<body>
+
+<header class="bar">
+  <div class="wrap bar-in">
+    <span class="logo"><i></i>VityaRepo</span>
+    <span class="bar-note">твики для jinsb · iOS 27.0–27.2.1</span>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section class="hero">
+    <div>
+      <h1>Свой источник твиков для jinsb</h1>
+      <p class="lead">AppResolution даёт приложению своё разрешение: зажимаешь иконку на домашнем экране, вводишь <code>1080x1080</code>, жмёшь Apply. Твик живёт в SpringBoard — jinsb нужен только для запуска.</p>
+      <div class="actions">
+        <a class="btn" href="#add">Как подключить</a>
+        <a class="btn ghost" href="#tweak">Что делает твик</a>
+      </div>
+    </div>
+    <div class="phone-wrap">
+      <div class="phone" role="img" aria-label="Приложение с разрешением 1080 на 1080 на экране iPhone">
+        <div class="screen">
+          <div class="status"><span>9:41</span><span class="sig">5G ▮▮▮</span></div>
+          <div class="stage"><div class="win" id="win"><span id="winsize">1080×1080</span></div></div>
+        </div>
+      </div>
+      <div class="chips" role="group" aria-label="Разрешение приложения">
+        <button class="chip is-on" type="button" data-ar="1/1" data-label="1080×1080">1080×1080</button>
+        <button class="chip" type="button" data-ar="3/2" data-label="1620×1080">1620×1080</button>
+        <button class="chip" type="button" data-ar="full" data-label="Полный экран">Reset</button>
+      </div>
+      <p class="cap">так приложение выглядит на экране: вокруг рамки — фон SpringBoard</p>
+    </div>
+  </section>
+
+  <section class="block" id="add">
+    <h2>Подключить источник</h2>
+    <div class="srcbox">
+      <code id="url">https://vityaig.github.io/VityaRepo/repo/repo.json</code>
+      <button class="btn small" type="button" id="copy">Скопировать адрес</button>
+    </div>
+    <ol class="steps">
+      <li>Открой jinsb и перейди на вкладку Sources.</li>
+      <li>Нажми «+» и вставь адрес источника.</li>
+      <li>В списке появится AppResolution — включи его, потом Inject.</li>
+    </ol>
+    <p class="note">Если jinsb просит адрес папки, а не файла, вставь <code>https://vityaig.github.io/VityaRepo/repo</code>.</p>
+  </section>
+
+  <section class="block" id="tweak">
+    <h2>AppResolution <span class="ver">1.2.0</span></h2>
+    <div class="card">
+      <div class="tweak-head">
+        <img class="appicon" src="repo/icons/com.vityaig1.appresolution.png" width="56" height="56" alt="Иконка AppResolution">
+        <div>
+          <h3>AppResolution</h3>
+          <p class="sub">VityaIG1 · Home Screen · iOS 27</p>
+        </div>
+        <span class="badge">в источнике</span>
+      </div>
+      <ul class="list">
+        <li><b>Меню</b><span>долгое нажатие на иконку приложения → AppResolution</span></li>
+        <li><b>Формат</b><span><code>WIDTHxHEIGHT</code>, например <code>1080x1080</code>; x в середине обязателен</span></li>
+        <li><b>Apply</b><span>применяет размер сразу и запоминает за приложением</span></li>
+        <li><b>Reset</b><span>убирает значение и возвращает полноэкранный вид</span></li>
+        <li><b>Хранилище</b><span>NSUserDefaults SpringBoard, значение переживает respring</span></li>
+      </ul>
+      <p class="status-note">Статус 1.2.0: диалог и проверка формата готовы, применение кадра ещё проверяется на устройстве.</p>
+    </div>
+  </section>
+
+  <footer class="foot">
+    <p>AppResolution написана с нуля по идее AppData от Fouad Raheb. Исходник твика — в папке <code>source/tweaks/AppResolution</code>.</p>
+    <p>VityaRepo · 2027</p>
+  </footer>
+
+</main>
+
+<script>
+var win = document.getElementById('win'), label = document.getElementById('winsize');
+Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (chip) {
+  chip.addEventListener('click', function () {
+    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (other) {
+      other.classList.toggle('is-on', other === chip);
+    });
+    var ar = chip.dataset.ar;
+    label.textContent = chip.dataset.label;
+    win.classList.toggle('full', ar === 'full');
+    if (ar !== 'full') win.style.aspectRatio = ar;
+  });
+});
+var copyBtn = document.getElementById('copy'), url = document.getElementById('url');
+copyBtn.addEventListener('click', async function () {
+  var text = url.textContent.trim();
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch (e) {
+    var range = document.createRange(), sel = window.getSelection();
+    range.selectNodeContents(url);
+    sel.removeAllRanges();
+    sel.addRange(range);
+    try { document.execCommand('copy'); } catch (ignored) {}
+    sel.removeAllRanges();
+  }
+  copyBtn.textContent = 'Скопировано';
+  setTimeout(function () { copyBtn.textContent = 'Скопировать адрес'; }, 1600);
+});
+</script>
+</body>
+</html>

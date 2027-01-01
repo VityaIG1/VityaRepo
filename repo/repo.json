@@ -1,0 +1,18 @@
+{
+ "name": "VityaRepo",
+ "description": "Tweaks for jinsb on iOS 27 by VityaIG1.",
+ "packages": [
+  {
+   "id": "com.vityaig1.appresolution",
+   "name": "AppResolution",
+   "version": "1.2.0",
+   "author": "VityaIG1",
+   "description": "Hold an app icon, open AppResolution and type a resolution, WIDTHxHEIGHT such as 1080x1080. Apply keeps it for that app, Reset brings the full screen back. Also shows the version, folders and bundle ID, and changes the badge or clears caches. Idea from AppData by Fouad Raheb.",
+   "section": "Home Screen",
+   "file": "packages/com.vityaig1.appresolution-1.2.0.json",
+   "sha256": "cd8a490ecae3df22432070204fed79721241e143d21d0bc9be7b42e3d63eefc6",
+   "icon": "icons/com.vityaig1.appresolution.png"
+  }
+ ],
+ "icon": "icon.png"
+}
