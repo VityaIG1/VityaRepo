@@ -1,0 +1,672 @@
+// Backdrop 1.0 — a Material 3 Expressive edge-swipe back gesture for JinSB.
+//
+// How it works:
+//  * A clear UIWindow sits just above the Home Screen and takes only the touches that start in the chosen
+//    edge strip: its view answers nil from hitTest:withEvent: everywhere else, so icons keep working.
+//  * Dragging inward grows a glass teardrop with an arrow at the edge. The drop follows the finger and
+//    stretches with the distance and the speed of the drag.
+//  * Letting go past the threshold runs "back": it closes an open folder, leaves the App Switcher or turns
+//    the Home Screen back to the previous page. A short release springs the drop back to the edge.
+//  * The settings screen is drawn in code in Material style and opened from the tweak's settings
+//    ("Backdrop settings screen: Open"). The Light / Dark theme recolors it live, without a restart.
+//  * JinSB runs a source script in SpringBoard; a tweak for one app needs "app" in its package.json.
+(() => {
+  'use strict';
+
+  // ---------- small helpers ----------
+  const clamp = (x, a, b) => Math.max(a, Math.min(x, b));
+  const mix = (a, b, t) => a + (b - a) * t;
+  const mixC = (a, b, t) => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+  const easeOut = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
+  const easeInOut = t => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
+  const easeBack = t => { t = clamp(t, 0, 1); const c = 1.4; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+  const now = () => Date.now();
+  const wave = t => Math.sin(Math.PI * clamp(t, 0, 1));
+
+  let lastError = '';
+  function note(error) { const s = String(error); if (s !== lastError) { lastError = s; log('Backdrop:', s); } }
+  function safe(fn) { try { return fn(); } catch (error) { note(error); return undefined; } }
+  function klass(name) { try { return cls(name); } catch (_) { return null; } }
+  function has(o, sel) {
+    if (!o) return false;
+    try { if (typeof o.respondsToSelector_ === 'function' && o.respondsToSelector_(sel)) return true; } catch (_) {}
+    try { return typeof o[sel.replace(/:/g, '_')] === 'function'; } catch (_) { return false; }
+  }
+  function read(o, sel, ...args) {
+    if (!o) return null;
+    try { const m = o[sel.replace(/:/g, '_')]; return typeof m === 'function' ? m.apply(o, args) : null; } catch (_) { return null; }
+  }
+  function same(a, b) { try { return !!a && !!b && a.hash() === b.hash(); } catch (_) { return a === b; } }
+  function toList(value) {
+    if (!value) return [];
+    if (Array.isArray(value)) return value;
+    const out = [];
+    try { if (has(value, 'count') && has(value, 'objectAtIndex:')) { const n = Math.min(80, Number(value.count())); for (let i = 0; i < n; i++) out.push(value.objectAtIndex_(i)); } } catch (_) {}
+    return out;
+  }
+  const rgba = (c, a) => klass('UIColor').colorWithRed_green_blue_alpha_(c[0], c[1], c[2], a === undefined ? 1 : a);
+  const cg = (c, a) => { const u = rgba(c, a); return u ? u.CGColor() : null; };
+
+  // ---------- preferences ----------
+  const SIDES = ['Both', 'Left', 'Right'];
+  function settings() {
+    const raw = k => { const v = pref(k); return v == null ? '' : String(v).trim(); };
+    const flag = (k, fallback) => { const v = raw(k); return v === '' ? fallback : !/^(false|0|no|off)$/i.test(v); };
+    const num = (k, fallback, lo, hi) => { const v = raw(k), n = Number(v); return v !== '' && Number.isFinite(n) ? clamp(n, lo, hi) : fallback; };
+    return {
+      enabled: flag('enabled', true),
+      sensitivity: num('sensitivity', 50, 20, 100),
+      side: SIDES.find(s => s.toLowerCase() === raw('side').toLowerCase()) || 'Both',
+      animation: flag('animation', true),
+      theme: /^light$/i.test(raw('theme')) ? 'Light' : 'Dark'
+    };
+  }
+
+  // Material 3 Expressive palettes. The overlay and the settings screen share them.
+  const THEME = {
+    Dark: {
+      bg: [0.086, 0.082, 0.098], surface: [0.149, 0.137, 0.173], surface2: [0.216, 0.200, 0.251],
+      on: [0.953, 0.937, 0.965], onVar: [0.784, 0.761, 0.804], accent: [0.816, 0.737, 0.984],
+      onAccent: [0.208, 0.114, 0.361], track: [0.302, 0.278, 0.353], off: [0.243, 0.224, 0.298], offKnob: [0.753, 0.741, 0.780],
+      dropFill: [0.098, 0.098, 0.118, 0.94], dropArrow: [0.980, 0.980, 0.992, 1], dropShadow: 0.42
+    },
+    Light: {
+      bg: [0.984, 0.976, 0.965], surface: [0.953, 0.937, 0.918], surface2: [0.910, 0.886, 0.875],
+      on: [0.118, 0.106, 0.122], onVar: [0.420, 0.404, 0.443], accent: [0.404, 0.314, 0.643],
+      onAccent: [1, 1, 1], track: [0.851, 0.827, 0.835], off: [0.804, 0.776, 0.792], offKnob: [0.980, 0.980, 0.984],
+      dropFill: [0.992, 0.992, 1, 0.97], dropArrow: [0.110, 0.110, 0.133, 1], dropShadow: 0.20
+    }
+  };
+
+  // ---------- state ----------
+  let switched = true;          // the tweak's switch in JinSB
+  let config = null;
+  let win = null, touchView = null, layers = null;
+  let viewW = 0, viewH = 0, safeTop = 0, safeBottom = 0;
+  let g = null;                 // the running gesture
+  let driver = null, tweens = [], hapticGen = null;
+  let panel = null, preview = null, actions = null, tagSeq = 0, stopProbe = null;
+  let ready = false;
+
+  const palette = () => THEME[(config && config.theme) || 'Dark'] || THEME.Dark;
+  const dropRadius = () => clamp(Math.min(viewW, viewH) * 0.052, 26, 40);
+  const edgeWidth = () => clamp(viewW * 0.06, 22, 40);
+  const threshold = () => viewW * mix(0.30, 0.10, (config.sensitivity - 20) / 80);
+
+  // ---------- the screen ----------
+  function home() {
+    const app = klass('UIApplication').sharedApplication();
+    if (has(app, 'accessibilityFrontMostApplication')) {
+      const front = app.accessibilityFrontMostApplication();
+      if (front && (!has(front, 'bundleIdentifier') || String(front.bundleIdentifier()) !== 'com.apple.springboard')) return null;
+    }
+    const lock = read(klass('SBLockScreenManager'), 'sharedInstance');
+    if (read(lock, 'isUILocked')) return null;
+    const scene = read(read(app, 'windowSceneManager'), 'embeddedDisplayWindowScene');
+    const controller = read(read(scene, 'homeScreenController'), 'homeScreenViewController');
+    const root = read(controller, 'viewIfLoaded');
+    if (!root || root.isHidden() || !root.window()) return null;
+    return { root, controller, scene, app };
+  }
+
+  // ---------- the teardrop shape ----------
+  // Canonical drop: tip at (0, 0), head centre at (D, 0), then moved to (cx, cy) and mirrored for the right edge.
+  function transformFor(cx, cy, dir, D) { return dir > 0 ? [1, 0, 0, 1, cx - D, cy] : [-1, 0, 0, 1, cx + D, cy]; }
+  function dropPath(cx, cy, r, D, dir) {
+    const Path = klass('UIBezierPath'); if (!Path) return null;
+    D = Math.max(D, r * 1.02);
+    const L = Math.sqrt(D * D - r * r), xt = r * r / D, yt = r * L / D, tx = D - xt, c1 = D * 0.2, aTop = Math.atan2(-yt, -xt);
+    const p = Path.bezierPath();
+    p.moveToPoint_([0, 0]);
+    p.addCurveToPoint_controlPoint1_controlPoint2_([tx, -yt], [c1, -yt * 0.03], [tx * 0.52, -yt * 0.52]);
+    p.addArcWithCenter_radius_startAngle_endAngle_clockwise_([D, 0], r, aTop, -aTop, true);
+    p.addCurveToPoint_controlPoint1_controlPoint2_([0, 0], [tx * 0.52, yt * 0.52], [c1, yt * 0.03]);
+    p.closePath();
+    p.applyTransform_(transformFor(cx, cy, dir, D));
+    return p;
+  }
+  function arrowPath(cx, cy, r, D, dir, half, wing) {
+    const Path = klass('UIBezierPath'); if (!Path) return null;
+    const p = Path.bezierPath(), head = D + half, tail = D - half;
+    p.moveToPoint_([tail, 0]); p.addLineToPoint_([head, 0]);
+    p.moveToPoint_([head - wing, -wing * 0.92]); p.addLineToPoint_([head, 0]); p.addLineToPoint_([head - wing, wing * 0.92]);
+    p.applyTransform_(transformFor(cx, cy, dir, D));
+    return p;
+  }
+  function makeLayers() {
+    const Shape = klass('CAShapeLayer'); if (!Shape) return null;
+    const L = {};
+    for (const key of ['ring', 'drop', 'arrow']) {
+      const l = Shape.layer();
+      l.setFrame_([0, 0, viewW, viewH]);
+      l.setHidden_(true); l.setOpacity_(0);
+      L[key] = l;
+    }
+    const parent = read(touchView, 'layer') || read(win, 'layer');
+    if (!parent) return null;
+    parent.addSublayer_(L.ring); parent.addSublayer_(L.drop); parent.addSublayer_(L.arrow);
+    return L;
+  }
+  function paint(m) {
+    const L = m.layers; if (!L) return;
+    const pal = palette(), CAT = klass('CATransaction');
+    if (CAT) { CAT.begin(); CAT.setDisableActions_(true); }
+    try {
+      const shape = dropPath(m.cx, m.cy, m.r, m.D, m.dir), arrow = arrowPath(m.cx, m.cy, m.r, m.D, m.dir, m.half, m.wing);
+      if (!shape || !arrow) return;
+      const dp = shape.CGPath(), ap = arrow.CGPath(), idle = !(m.alpha > 0.01);
+      L.drop.setHidden_(idle); L.arrow.setHidden_(idle); L.ring.setHidden_(idle || !(m.ring > 0.01));
+      if (!idle) {
+        L.drop.setFillColor_(cg(pal.dropFill, pal.dropFill[3])); L.drop.setStrokeColor_(null);
+        L.drop.setShadowColor_(cg([0, 0, 0], 1)); L.drop.setShadowOpacity_(pal.dropShadow);
+        L.drop.setShadowRadius_(m.r * 0.65); L.drop.setShadowOffset_([0, m.r * 0.16]); L.drop.setShadowPath_(dp);
+        L.drop.setPath_(dp);
+        L.arrow.setPath_(ap); L.arrow.setFillColor_(null); L.arrow.setStrokeColor_(cg(pal.dropArrow, 1));
+        L.arrow.setLineWidth_(m.lw); L.arrow.setLineCap_('round'); L.arrow.setLineJoin_('round');
+        L.ring.setPath_(dp); L.ring.setFillColor_(null); L.ring.setStrokeColor_(cg(pal.accent, 1));
+        L.ring.setLineWidth_(Math.max(2, m.r * 0.1));
+      }
+      L.drop.setOpacity_(idle ? 0 : m.alpha); L.arrow.setOpacity_(idle ? 0 : m.alpha);
+      L.ring.setOpacity_(idle ? 0 : m.alpha * clamp(m.ring, 0, 1));
+    } finally { if (CAT) CAT.commit(); }
+  }
+  function hideLayers() {
+    if (!layers) return;
+    for (const key of ['ring', 'drop', 'arrow']) safe(() => { layers[key].setHidden_(true); layers[key].setOpacity_(0); });
+  }
+
+  // ---------- animation driver ----------
+  function tween(ms, fn, ease, done) { tweens.push({ t0: now(), ms, fn, ease: ease || easeOut, done }); startDriver(); }
+  function startDriver() { if (!driver) driver = every(1 / 60, () => safe(drive)); }
+  function stopDriver() { if (driver) { driver(); driver = null; } }
+  const busy = () => !!g || tweens.length > 0 || !!preview;
+  function drive() {
+    const t = now();
+    if (g) {
+      if (g.phase === 'drag') {
+        const R = dropRadius();
+        const tx = clamp(g.fx - g.dir * R * 0.35, R * 0.62, viewW - R * 0.62);
+        const ty = clamp(g.fy, safeTop + R * 1.1, viewH - safeBottom - R * 1.1);
+        g.cx += (tx - g.cx) * 0.45; g.cy += (ty - g.cy) * 0.45;
+        g.alpha = Math.min(1, g.alpha + 0.24);
+        g.ring += ((g.armed ? 1 : 0) - g.ring) * 0.35;
+        if (t - g.lt > 70) g.v *= 0.82;
+        render();
+      } else releaseStep(t);
+    }
+    if (tweens.length) {
+      for (const w of tweens.slice()) {
+        const q = clamp((t - w.t0) / w.ms, 0, 1);
+        safe(() => w.fn(w.ease(q)));
+        if (q >= 1) { tweens = tweens.filter(x => x !== w); if (w.done) safe(w.done); }
+      }
+    }
+    if (preview) previewStep(t);
+    if (!busy()) stopDriver();
+  }
+  function render() {
+    if (!g) return;
+    if (!g.draw) { hideLayers(); return; }
+    if (!layers) return;
+    const T = now(), R = dropRadius();
+    const appear = easeOut(clamp((T - g.t0) / 160, 0, 1)), pn = clamp(g.p, 0, 1), sp = clamp(g.v / 1300, 0, 1);
+    const pulse = g.armT ? wave((T - g.armT) / 240) : 0;
+    const r = R * (0.55 + 0.45 * appear) * (0.86 + 0.18 * Math.min(1.2, g.p)) * (1 + 0.05 * sp) * (g.grow + 0.08 * pulse);
+    const reach = Math.abs(g.cx - g.edge);
+    const D = Math.max(r * 1.02, Math.min(reach - r * 0.12, r * (2.6 + 1.0 * sp + 0.7 * pn)));
+    paint({
+      layers, cx: g.cx, cy: g.cy, r, D, dir: g.dir, alpha: g.alpha, ring: g.ring,
+      half: r * clamp(0.42 + 0.16 * pn + 0.14 * sp, 0.42, 0.82), wing: r * (0.3 + 0.12 * pn), lw: Math.max(2.5, r * (0.17 + 0.05 * pn))
+    });
+  }
+  function releaseStep(t) {
+    const q = clamp((t - g.rt) / (g.phase === 'commit' ? 170 : 200), 0, 1), e = easeOut(q);
+    if (g.phase === 'commit') {
+      g.alpha = mix(1, 0, e); g.grow = 1 + 0.22 * wave(q); g.p = mix(g.p0, Math.min(1.3, g.p0 + 0.12), e);
+    } else {
+      const home = dropRadius() * 0.45;
+      g.cx = mix(g.c0, g.edge + g.dir * home, e); g.p = mix(g.p0, 0, e); g.alpha = Math.max(0, g.a0) * (1 - e * e);
+    }
+    render();
+    if (q >= 1) finishGesture();
+  }
+  function finishGesture() { g = null; hideLayers(); }
+
+  // ---------- gesture input ----------
+  function haptic(style) {
+    safe(() => {
+      const Gen = klass('UIImpactFeedbackGenerator'); if (!Gen) return;
+      if (!hapticGen) { hapticGen = Gen.alloc().initWithStyle_(style === undefined ? 1 : style); read(hapticGen, 'prepare'); }
+      read(hapticGen, 'impactOccurred');
+    });
+  }
+  function capturePoint(point) {
+    if (!config || !config.enabled) return false;
+    if (!Array.isArray(point) || point.length < 2) return false;
+    const x = point[0], y = point[1];
+    if (!(x >= 0 && x <= viewW + 0.5 && y >= -0.5 && y <= viewH + 0.5)) return false;
+    const edge = edgeWidth();
+    if (x <= edge && (config.side === 'Both' || config.side === 'Left')) return true;
+    if (x >= viewW - edge && (config.side === 'Both' || config.side === 'Right')) return true;
+    return false;
+  }
+  function pointOf(self, touches) {
+    try {
+      const t = has(touches, 'anyObject') ? touches.anyObject() : null;
+      if (!t || !has(t, 'locationInView:')) return null;
+      const p = t.locationInView_(self);
+      return Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [p[0], p[1]] : null;
+    } catch (_) { return null; }
+  }
+  function touchBegan(self, touches) {
+    if (g || !config || !config.enabled) return;
+    const p = pointOf(self, touches); if (!p) return;
+    const left = p[0] <= edgeWidth(), sideR = !left && p[0] >= viewW - edgeWidth();
+    if (!left && !sideR) return;
+    if (left && config.side === 'Right') return;
+    if (sideR && config.side === 'Left') return;
+    const dir = left ? 1 : -1, edge = left ? 0 : viewW, R = dropRadius();
+    g = {
+      dir, edge, draw: !!config.animation, x0: p[0], y0: p[1], fx: p[0], fy: p[1], lx: p[0], lt: now(), v: 0,
+      cx: edge + dir * R * 0.62, cy: clamp(p[1], safeTop + R * 1.1, viewH - safeBottom - R * 1.1),
+      p: 0, phase: 'drag', t0: now(), armT: 0, ring: 0, grow: 1, alpha: 0, armed: false
+    };
+    startDriver();
+    if (g.draw) render();
+  }
+  function update(p) {
+    const t = now(), dt = Math.max(1, t - g.lt), vx = (p[0] - g.lx) / dt * 1000;
+    g.v += (Math.abs(vx) - g.v) * clamp(dt / 60, 0.15, 1);
+    g.lx = p[0]; g.lt = t; g.fx = p[0]; g.fy = p[1];
+    const d = g.dir * (p[0] - g.x0);
+    g.p = Math.max(0, d) / threshold();
+    if (g.p < 0.08 && Math.abs(p[1] - g.y0) > 28 && Math.abs(d) < 14) { release(false); return; }
+    if (!g.armed && g.p >= 1) { g.armed = true; g.armT = t; haptic(1); }
+    else if (g.armed && g.p < 0.92) g.armed = false;
+  }
+  function touchMoved(self, touches) { const p = g ? pointOf(self, touches) : null; if (p) update(p); }
+  function touchEnded(self, touches) {
+    if (!g || g.phase !== 'drag') return;
+    const p = pointOf(self, touches); if (p) update(p);
+    if (g.phase === 'drag' && g.p) release(g.armed || g.p >= 1);
+  }
+  function touchCancelled() { if (g && g.phase === 'drag') release(false); }
+  function release(commit) {
+    const t = now();
+    g.phase = commit ? 'commit' : 'cancel'; g.rt = t; g.c0 = g.cx; g.a0 = g.alpha; g.p0 = g.p;
+    if (!g.draw) { if (commit) safe(performBack); finishGesture(); return; }
+    if (commit) { g.armed = true; g.armT = g.armT || t; safe(performBack); }
+  }
+  function makeTouchView() {
+    if (typeof newClass !== 'function') return null;
+    return newClass('VIGBackdropTouchView', 'UIView', {
+      'hitTest:withEvent:': ['@@:{CGPoint=dd}@', (self, orig, point) => { try { return capturePoint(point) ? self : null; } catch (error) { note(error); return null; } }],
+      'touchesBegan:withEvent:': ['v@:@@', (self, orig, touches) => safe(() => touchBegan(self, touches))],
+      'touchesMoved:withEvent:': ['v@:@@', (self, orig, touches) => safe(() => touchMoved(self, touches))],
+      'touchesEnded:withEvent:': ['v@:@@', (self, orig, touches) => safe(() => touchEnded(self, touches))],
+      'touchesCancelled:withEvent:': ['v@:@@', (self, orig) => safe(touchCancelled)]
+    });
+  }
+
+  // ---------- what "back" does ----------
+  function sbIcons() { const C = klass('SBIconController'); return read(C, 'sharedInstanceIfExists') || read(C, 'sharedInstance'); }
+  function visibleChain(v) {
+    for (let x = v, i = 0; x && i < 24; i++) {
+      if ((has(x, 'isHidden') && x.isHidden()) || (has(x, 'alpha') && Number(x.alpha()) < 0.02)) return false;
+      x = read(x, 'superview');
+    }
+    return true;
+  }
+  function folderOpen() { try { return toList(views('SBFolderView')).some(visibleChain); } catch (_) { return false; } }
+  function switcherActive(scene) {
+    const checks = [read(klass('SBMainSwitcherControllerCoordinator'), 'sharedInstanceIfExists'), read(klass('SBMainSwitcherViewController'), 'sharedInstanceIfExists'), read(scene, 'switcherController')];
+    for (const sw of checks) {
+      if (!sw) continue;
+      for (const sel of ['isAnySwitcherVisible', 'isMainSwitcherVisible', 'isAppSwitcherShowing']) { if (has(sw, sel) && sw[sel.replace(/:/g, '_')]()) return true; }
+      const mode = Number(read(sw, 'unlockedEnvironmentMode'));
+      if (Number.isFinite(mode) && mode !== 1) return true;
+    }
+    return false;
+  }
+  function pagerOf(h) {
+    const icons = sbIcons();
+    for (const owner of [h.controller, read(h.controller, 'iconManager'), icons, read(icons, 'iconManager')]) {
+      const view = read(read(owner, 'rootFolderController'), 'rootFolderView');
+      for (let v = view, i = 0; v && i < 32; i++, v = read(v, 'superview')) if (same(v, h.root)) return view;
+    }
+    return toList(read(klass('SBFolderView'), 'x')).find(v => same(read(v, 'window'), read(h.root, 'window'))) || null;
+  }
+  function closeFolder(icons) {
+    const targets = [];
+    const fc = read(icons, 'openFolderController'); if (fc) targets.push(fc);
+    if (icons) targets.push(icons);
+    for (const t of targets) if (has(t, 'closeFolderAnimated:')) { t.closeFolderAnimated_(true); return true; }
+    return false;
+  }
+  function closeSwitcher() {
+    for (const sw of [read(klass('SBMainSwitcherControllerCoordinator'), 'sharedInstanceIfExists'), read(klass('SBMainSwitcherViewController'), 'sharedInstanceIfExists')]) {
+      if (!sw) continue;
+      for (const sel of ['dismissSwitcherAnimated:', 'dismissSwitcherNoninteractivelyAnimated:']) {
+        if (has(sw, sel)) { try { sw.call(sel, true); return true; } catch (_) {} }
+      }
+    }
+    return false;
+  }
+  function previousPage(h) {
+    const pager = pagerOf(h);
+    const s = read(pager, 'scrollView'); if (!s) return false;
+    const off = read(s, 'contentOffset'), b = read(s, 'bounds');
+    if (!Array.isArray(off) || !Array.isArray(b) || !(b[2] > 50)) return false;
+    const pageW = b[2];
+    if (off[0] <= pageW * 0.5) return false;
+    const next = Math.max(0, Math.floor((off[0] + pageW * 0.5) / pageW - 1) * pageW);
+    if (has(s, 'setContentOffset:animated:')) s.setContentOffset_animated_([next, off[1]], true);
+    else read(s, 'setContentOffset:', [next, off[1]]);
+    return true;
+  }
+  function performBack() {
+    safe(() => {
+      const h = home(); if (!h) return;
+      if (folderOpen() && closeFolder(sbIcons())) { log('Backdrop: closed the folder'); return; }
+      if (switcherActive(h.scene) && closeSwitcher()) { log('Backdrop: left the App Switcher'); return; }
+      if (previousPage(h)) { log('Backdrop: previous Home Screen page'); return; }
+      log('Backdrop: nothing to go back to');
+    });
+  }
+
+  // ---------- window ----------
+  function probe() {
+    config = settings();
+    if (!switched || !config.enabled) { hideAll(); return; }
+    if (panel) { hideWin(); return; }
+    const h = home();
+    if (!h) { hideWin(); return; }
+    if (!ensureWin(h)) return;
+    if (win.isHidden()) win.setHidden_(false);
+    if (!ready) { ready = true; log('Backdrop 1.0: ready'); }
+  }
+  function ensureWin(h) {
+    const b = h.root.bounds(); if (!Array.isArray(b) || b.length < 4) return false;
+    const si = read(h.root, 'safeAreaInsets');
+    viewW = Number(b[2]) || viewW; viewH = Number(b[3]) || viewH;
+    if (Array.isArray(si) && si.length === 4) { safeTop = Number(si[0]) || 0; safeBottom = Number(si[2]) || 0; }
+    if (!win) {
+      const ViewClass = makeTouchView();
+      if (!ViewClass) { note(new Error('a custom view class is not available here')); return false; }
+      touchView = ViewClass.alloc().initWithFrame_([0, 0, viewW, viewH]);
+      touchView.setBackgroundColor_(klass('UIColor').clearColor());
+      touchView.setMultipleTouchEnabled_(false);
+      win = klass('UIWindow').alloc().initWithFrame_([0, 0, viewW, viewH]);
+      win.setBackgroundColor_(klass('UIColor').clearColor());
+      win.setOpaque_(false);
+      if (h.scene && has(win, 'setWindowScene:')) win.setWindowScene_(h.scene);
+      const host = read(h.root, 'window'), lvl = Number(read(host, 'windowLevel'));
+      win.setWindowLevel_((Number.isFinite(lvl) ? lvl : 0) + 10);
+      win.addSubview_(touchView);
+      win.setHidden_(true);
+      layers = makeLayers();
+      if (!layers) return false;
+    } else if (viewW !== win.bounds()[2] || viewH !== win.bounds()[3]) {
+      win.setFrame_([0, 0, viewW, viewH]); touchView.setFrame_([0, 0, viewW, viewH]);
+      for (const key of ['ring', 'drop', 'arrow']) layers[key].setFrame_([0, 0, viewW, viewH]);
+    }
+    return true;
+  }
+  function hideWin() {
+    if (g) { g = null; hideLayers(); }
+    if (win && !win.isHidden()) win.setHidden_(true);
+  }
+  function hideAll() { closePanel(); hideWin(); stopDriver(); }
+
+  // ---------- settings screen ----------
+  const ACTION = 'vigBackdropAction:';
+  function setupActions() {
+    if (actions || typeof newClass !== 'function') return;
+    try {
+      const C = newClass('VIGBackdropActions', 'NSObject', {
+        [ACTION]: ['v@:@', (self, orig, sender) => after(0.001, () => safe(() => dispatch(sender)))]
+      });
+      actions = C.alloc().init();
+    } catch (error) { note(error); }
+  }
+  function dispatch(sender) {
+    if (!panel || !sender) return;
+    const tag = Number(sender.tag());
+    const item = panel.actions.find(x => x.tag === tag && same(x.b, sender));
+    if (item) safe(item.fn);
+  }
+  function register(btn, fn) {
+    const tag = ++tagSeq; btn.setTag_(tag);
+    if (panel) panel.actions.push({ tag, b: btn, fn });
+    if (actions) btn.addTarget_action_forControlEvents_(actions, ACTION, 64);
+    return btn;
+  }
+  function round(v, radius) {
+    const l = read(v, 'layer'); if (!l) return v;
+    if (has(l, 'setCornerRadius:')) l.setCornerRadius_(radius);
+    if (has(l, 'setCornerCurve:')) l.setCornerCurve_('continuous');
+    return v;
+  }
+  function font(size, weight) { return klass('UIFont').systemFontOfSize_weight_(size, weight || 0); }
+  function text(parent, str, frame, size, weight, color, align) {
+    const l = klass('UILabel').alloc().initWithFrame_(frame);
+    l.setFont_(font(size, weight)); l.setText_(str); l.setTextColor_(rgba(color, 1));
+    if (align !== undefined && has(l, 'setTextAlignment:')) l.setTextAlignment_(align);
+    l.setUserInteractionEnabled_(false);
+    parent.addSubview_(l);
+    return l;
+  }
+  function card(parent, frame, pal, radius) {
+    const v = klass('UIView').alloc().initWithFrame_(frame);
+    v.setBackgroundColor_(rgba(pal.surface, 1)); round(v, radius === undefined ? 30 : radius);
+    parent.addSubview_(v);
+    return v;
+  }
+  function pill(parent, frame, title, bg, fg, fn) {
+    const b = klass('UIButton').buttonWithType_(1);
+    b.setFrame_(frame); b.setTitle_forState_(title, 0); b.setTitleColor_forState_(rgba(fg, 1), 0);
+    const tl = read(b, 'titleLabel'); if (tl) read(tl, 'setFont:', font(15, 0.3));
+    b.setBackgroundColor_(rgba(bg, 1)); round(b, frame[3] / 2);
+    parent.addSubview_(b);
+    register(b, fn);
+    return b;
+  }
+  function toggle(parent, frame, value, pal, fn) {
+    const btn = klass('UIButton').buttonWithType_(0);
+    btn.setFrame_(frame);
+    btn.setBackgroundColor_(rgba(value ? pal.accent : pal.off, 1)); round(btn, frame[3] / 2);
+    const size = frame[3] - 8, lo = 4, hi = frame[2] - size - 4;
+    const knob = klass('UIView').alloc().initWithFrame_([value ? hi : lo, 4, size, size]);
+    knob.setBackgroundColor_(rgba(value ? pal.onAccent : pal.offKnob, 1)); round(knob, size / 2);
+    knob.setUserInteractionEnabled_(false);
+    btn.addSubview_(knob);
+    let on = value;
+    parent.addSubview_(btn);
+    register(btn, () => {
+      on = !on;
+      const a = on ? lo : hi, b = on ? hi : lo;
+      const t0 = on ? pal.off : pal.accent, t1 = on ? pal.accent : pal.off;
+      const k0 = on ? pal.offKnob : pal.onAccent, k1 = on ? pal.onAccent : pal.offKnob;
+      tween(200, e => {
+        knob.setFrame_([clamp(mix(a, b, e), lo, hi), 4, size, size]);
+        btn.setBackgroundColor_(rgba(mixC(t0, t1, e), 1)); knob.setBackgroundColor_(rgba(mixC(k0, k1, e), 1));
+      }, easeBack);
+      fn(on);
+    });
+    return btn;
+  }
+  function segment(parent, frame, items, current, pal, fn) {
+    const box = klass('UIView').alloc().initWithFrame_(frame);
+    box.setBackgroundColor_(rgba(pal.surface2, 1)); round(box, frame[3] / 2);
+    parent.addSubview_(box);
+    let cur = current;
+    const inset = 3, w = (frame[2] - inset * 2) / items.length, h = frame[3] - inset * 2, buttons = [];
+    const paint = animate => {
+      buttons.forEach((x, j) => {
+        const on = items[j] === cur;
+        x.setBackgroundColor_(rgba(on ? pal.accent : pal.surface2, on ? 1 : 0));
+        x.setTitleColor_forState_(rgba(on ? pal.onAccent : pal.onVar, 1), 0);
+      });
+      if (animate) {
+        const sel = buttons[items.indexOf(cur)];
+        tween(180, e => safe(() => { const sc = 1 + 0.07 * (1 - e); sel.setTransform_([sc, 0, 0, sc, 0, 0]); }), easeOut);
+      }
+    };
+    items.forEach((name, i) => {
+      const b = klass('UIButton').buttonWithType_(1);
+      b.setFrame_([inset + i * w, inset, w, h]);
+      b.setTitle_forState_(name, 0);
+      const tl = read(b, 'titleLabel'); if (tl) read(tl, 'setFont:', font(15, 0.3));
+      round(b, h / 2);
+      box.addSubview_(b); buttons.push(b);
+      register(b, () => { if (cur === name) return; cur = name; paint(true); fn(name); });
+    });
+    paint(false);
+    return box;
+  }
+  function slider(parent, frame, value, pal, fn) {
+    const s = klass('UISlider').alloc().initWithFrame_(frame);
+    s.setMinimumValue_(20); s.setMaximumValue_(100); s.setValue_(value); s.setContinuous_(true);
+    s.setMinimumTrackTintColor_(rgba(pal.accent, 1)); s.setMaximumTrackTintColor_(rgba(pal.track, 1));
+    if (has(s, 'setThumbTintColor:')) s.setThumbTintColor_(rgba(pal.accent, 1));
+    parent.addSubview_(s);
+    let last = value;
+    register(s, () => {
+      const v = clamp(Math.round(Number(s.value()) / 5) * 5, 20, 100);
+      if (v !== last) { last = v; fn(v); }
+    });
+    return s;
+  }
+  function openPanel() {
+    if (panel) return;
+    const h = home();
+    if (!h) { log('Backdrop: open the Home Screen to change Backdrop settings'); return; }
+    if (h.ctl && h.ctl.presentedViewController && h.ctl.presentedViewController()) return;
+    const ctl = klass('UIViewController').alloc().init();
+    if (!ctl) return;
+    setupActions();
+    ctl.setModalPresentationStyle_(0);
+    if (has(ctl, 'setModalInPresentation:')) ctl.setModalInPresentation_(true);
+    const view = ctl.view();
+    view.setFrame_([0, 0, viewW, viewH]);
+    panel = { ctl, view, actions: [], scroll: null };
+    h.ctl.presentViewController_animated_completion_(ctl, true, null);
+    after(0.03, () => safe(() => { if (panel && panel.ctl === ctl) renderPanel(true); }));
+    hideWin();
+  }
+  function closePanel() {
+    const P = panel; if (!P) return;
+    panel = null; preview = null;
+    safe(() => { if (P.ctl.presentingViewController()) P.ctl.dismissViewControllerAnimated_completion_(true, null); });
+  }
+  function renderPanel(entrance) {
+    const P = panel; if (!P) return;
+    const st = settings(), pal = THEME[st.theme], W = viewW, H = viewH, M = 16, cw = W - M * 2;
+    if (P.scroll) safe(() => P.scroll.removeFromSuperview());
+    preview = null;
+    P.actions = [];
+    P.view.setBackgroundColor_(rgba(pal.bg, 1));
+    const scroll = klass('UIScrollView').alloc().initWithFrame_([0, 0, W, H]);
+    scroll.setShowsVerticalScrollIndicator_(false);
+    scroll.setBackgroundColor_(rgba(pal.bg, 1));
+    P.view.addSubview_(scroll); P.scroll = scroll;
+    const top = safeTop + 8;
+    text(scroll, 'Backdrop', [M + 6, top, W - 130, 40], 32, 0.4, pal.on);
+    text(scroll, 'Material edge swipe back gesture', [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
+    pill(scroll, [W - M - 78, top + 12, 78, 40], 'Done', pal.accent, pal.onAccent, closePanel);
+    let y = top + 86;
+    // Gesture card
+    const c1 = card(scroll, [M, y, cw, 320], pal);
+    text(c1, 'Gesture', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
+    text(c1, 'Back gesture', [22, 62, cw - 110, 24], 16, 0.3, pal.on);
+    toggle(c1, [cw - 22 - 56, 56, 56, 34], st.enabled, pal, v => { setPref('enabled', v); if (config) config.enabled = v; });
+    text(c1, 'Sensitivity', [22, 108, 160, 24], 16, 0.3, pal.on);
+    const val = text(c1, Math.round(st.sensitivity) + '%', [cw - 22 - 90, 108, 90, 24], 15, 0.3, pal.accent, 1);
+    slider(c1, [18, 136, cw - 36, 38], st.sensitivity, pal, v => { val.setText_(v + '%'); setPref('sensitivity', v); if (config) config.sensitivity = v; });
+    text(c1, 'Active edge', [22, 184, 200, 24], 16, 0.3, pal.on);
+    segment(c1, [22, 212, cw - 44, 46], ['Both', 'Left', 'Right'], st.side, pal, v => { setPref('side', v); if (config) config.side = v; });
+    text(c1, 'Teardrop animation', [22, 278, cw - 110, 24], 16, 0.3, pal.on);
+    toggle(c1, [cw - 22 - 56, 272, 56, 34], st.animation, pal, v => { setPref('animation', v); if (config) config.animation = v; });
+    y += 320 + 14;
+    // Look card
+    const c2 = card(scroll, [M, y, cw, 156], pal);
+    text(c2, 'Look', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
+    text(c2, 'Theme', [22, 58, 120, 24], 16, 0.3, pal.on);
+    segment(c2, [22, 90, cw - 44, 48], ['Dark', 'Light'], st.theme, pal, v => switchTheme(v));
+    y += 156 + 14;
+    // Preview card
+    const c3 = card(scroll, [M, y, cw, 200], pal);
+    text(c3, 'Preview', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
+    const cf = [18, 52, cw - 36, 98];
+    const canvas = klass('UIView').alloc().initWithFrame_(cf);
+    canvas.setBackgroundColor_(rgba(pal.surface2, 1)); round(canvas, 24); canvas.setClipsToBounds_(true);
+    c3.addSubview_(canvas);
+    text(c3, 'Swipe inward from a screen edge to go Back', [22, 160, cw - 44, 22], 13, 0, pal.onVar);
+    const Shape = klass('CAShapeLayer');
+    if (Shape) {
+      const L = {};
+      for (const key of ['ring', 'drop', 'arrow']) {
+        const l = Shape.layer(); l.setFrame_([0, 0, cf[2], cf[3]]); l.setHidden_(true); L[key] = l;
+        const cl = read(canvas, 'layer'); if (cl) cl.addSublayer_(l);
+      }
+      preview = { layers: L, w: cf[2], h: cf[3], t0: now() };
+      startDriver();
+    }
+    scroll.setContentSize_([W, Math.max(H, y + 200 + 30)]);
+    if (entrance) {
+      scroll.setAlpha_(0);
+      tween(280, e => { scroll.setAlpha_(e); scroll.setFrame_([0, mix(26, 0, e), W, H]); }, easeOut);
+    }
+  }
+  function switchTheme(next) {
+    const P = panel; if (!P || settings().theme === next) return;
+    let snap = null;
+    try { if (has(P.view, 'snapshotViewAfterScreenUpdates:')) snap = P.view.snapshotViewAfterScreenUpdates_(true); } catch (_) {}
+    setPref('theme', next); if (config) config.theme = next;
+    renderPanel(false);
+    if (snap) {
+      P.view.addSubview_(snap);
+      tween(280, e => snap.setAlpha_(1 - e), easeInOut, () => safe(() => snap.removeFromSuperview()));
+    }
+  }
+  function previewStep(t) {
+    const P = preview; if (!P) return;
+    const u = ((t - P.t0) % 3000) / 3000, cw = P.w, ch = P.h, R = 26, cy = ch / 2;
+    let alpha = 0, p = 0, grow = 1, ringO = 0, cx = 30 + R * 0.5;
+    if (u < 0.1) { alpha = easeOut(u / 0.1); }
+    else if (u < 0.58) {
+      const q = (u - 0.1) / 0.48;
+      alpha = 1; cx = mix(30 + R * 0.5, 30 + cw * 0.62, easeInOut(q)); p = clamp(q * 1.1, 0, 1.08); ringO = clamp((p - 0.9) / 0.1, 0, 1);
+    } else if (u < 0.72) {
+      const q = (u - 0.58) / 0.14;
+      alpha = 1 - easeOut(q); cx = 30 + cw * 0.62; p = 1.1; ringO = 1 - q; grow = 1 + 0.2 * wave(q);
+    } else { for (const key of ['ring', 'drop', 'arrow']) safe(() => P.layers[key].setHidden_(true)); return; }
+    const pn = Math.min(1, p), sp = 0.45, r = R * (0.55 + 0.45 * easeOut(Math.min(1, u / 0.1))) * (0.86 + 0.18 * Math.min(1.2, p)) * grow;
+    const D = Math.max(r * 1.02, Math.min(cx - r * 0.12, r * (2.6 + 0.9 * sp + 0.7 * pn)));
+    paint({
+      layers: P.layers, cx, cy, r, D, dir: 1, alpha, ring: ringO,
+      half: r * clamp(0.42 + 0.16 * pn + 0.12 * sp, 0.42, 0.82), wing: r * (0.3 + 0.12 * pn), lw: Math.max(2.5, r * (0.17 + 0.05 * pn))
+    });
+  }
+
+  // ---------- start ----------
+  function onSettings() {
+    const raw = pref('openSettings');
+    if (typeof setPref === 'function' && /^open$/i.test(String(raw == null ? '' : raw).trim())) {
+      setPref('openSettings', '');
+      after(0.05, () => safe(openPanel));
+    }
+    config = settings();
+    if (!switched || !config.enabled) { hideAll(); return; }
+    probe();
+  }
+  function start() {
+    setupActions();
+    config = settings();
+    if (!stopProbe) stopProbe = every(0.5, () => safe(probe));
+    safe(probe);
+  }
+  onPrefs(() => safe(onSettings));
+  onSwitch(value => safe(() => { switched = !!value; if (switched) start(); else hideAll(); }));
+  safe(start);
+})();

@@ -3,6 +3,17 @@
  "description": "JinSB tweaks for iOS 27 by VityaIG on GitHub",
  "packages": [
   {
+   "id": "com.vityaig1.backdrop",
+   "name": "Backdrop",
+   "version": "1.0",
+   "author": "VityaIG1",
+   "description": "Material edge-swipe back gesture: a glass teardrop with an arrow follows your finger from the screen edge, closes folders, leaves the App Switcher and turns Home Screen pages back.",
+   "section": "Gestures",
+   "file": "packages/com.vityaig1.backdrop-1.0.json",
+   "sha256": "1c027ebcf7bd401410f18f1d46ca4b1db96d6790d08f5c38f2e23c17c0ad448d",
+   "icon": "icons/com.vityaig1.backdrop.png"
+  },
+  {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
    "version": "2.2",

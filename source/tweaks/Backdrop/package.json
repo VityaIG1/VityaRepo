@@ -1,0 +1,66 @@
+{
+  "id": "com.vityaig1.backdrop",
+  "name": "Backdrop",
+  "version": "1.0",
+  "author": "VityaIG1",
+  "section": "Gestures",
+  "description": "Material edge-swipe back gesture: a glass teardrop with an arrow follows your finger from the screen edge, closes folders, leaves the App Switcher and turns Home Screen pages back.",
+  "prefs": [
+    {
+      "key": "enabled",
+      "title": "Back gesture",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "sensitivity",
+      "title": "Gesture sensitivity",
+      "kind": "slider",
+      "min": 20,
+      "max": 100,
+      "step": 5,
+      "default": 50
+    },
+    {
+      "key": "side",
+      "title": "Active edge",
+      "kind": "choice",
+      "options": [
+        "Both",
+        "Left",
+        "Right"
+      ],
+      "default": "Both"
+    },
+    {
+      "key": "animation",
+      "title": "Teardrop animation",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "theme",
+      "title": "Appearance",
+      "kind": "choice",
+      "options": [
+        "Dark",
+        "Light"
+      ],
+      "default": "Dark"
+    },
+    {
+      "key": "openSettings",
+      "title": "Backdrop settings screen",
+      "kind": "choice",
+      "options": [
+        "Open"
+      ],
+      "default": ""
+    },
+    {
+      "key": "credit",
+      "title": "Material 3 Expressive gesture by VityaIG1. Open the settings screen above to tune it live.",
+      "kind": "note"
+    }
+  ]
+}

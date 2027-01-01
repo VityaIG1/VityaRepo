@@ -31,6 +31,16 @@ You can tune movement speed (20–800 pt/s), stride animation (2–24 frames/s),
 
 Hold any Tilcayo and tap **Star on GitHub** to open VityaRepo. This does not star the repository automatically.
 
+## Backdrop 1.0
+
+![Backdrop icon](repo/icons/com.vityaig1.backdrop.png)
+
+A Material 3 Expressive back gesture for SpringBoard. Drag inward from the left or right screen edge: a glass teardrop with an arrow grows beside the edge, follows your finger and stretches with distance and speed. Letting go past the threshold runs **back** — it closes an open folder, leaves the App Switcher or returns to the previous Home Screen page. Letting go earlier springs the drop back to the edge. The drop's highlight color pulses when the gesture is armed.
+
+Open **Backdrop settings screen → Open** in the tweak's settings for a Material settings screen with a live preview: turn the gesture on or off, tune sensitivity (20–100%), pick the active edge (both, left or right), switch the teardrop animation off, and choose the Light or Dark theme — it recolors the screen live.
+
+JinSB runs a source tweak inside SpringBoard, so this gesture handles the system interfaces there; a gesture inside a third-party app needs a separate package with that app's bundle id.
+
 ## Updating and troubleshooting
 
 - **An update still says an older version:** Refresh the source in JinSB. If the installed build doesn't change, remove Tilcayo, install it again from the refreshed source, and tap **Inject**.
