@@ -4,11 +4,38 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "A Home Screen cat with Dock parkour and an optional snake of app icons.",
+  "description": "A Home Screen cat: Dock stunts, icon parkour, cozy naps and a roaming icon parade.",
   "prefs": [
     {
+      "key": "menuPlay",
+      "title": "Play styles",
+      "kind": "note"
+    },
+    {
+      "key": "dock",
+      "title": "Dock show · acrobatics, parkour & naps",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "followIcons",
+      "title": "Icon parade · apps & folders follow",
+      "kind": "switch",
+      "default": false
+    },
+    {
+      "key": "menuParade",
+      "title": "Parade needs Dock off and speed below 700 pt/s.",
+      "kind": "note"
+    },
+    {
+      "key": "menuMotion",
+      "title": "Roaming & motion",
+      "kind": "note"
+    },
+    {
       "key": "mode",
-      "title": "Movement",
+      "title": "Roaming route",
       "kind": "choice",
       "options": [
         "Patrol",
@@ -20,7 +47,7 @@
     },
     {
       "key": "speed",
-      "title": "Movement speed (pt/s)",
+      "title": "Travel speed (pt/s)",
       "kind": "slider",
       "min": 20,
       "max": 800,
@@ -29,7 +56,7 @@
     },
     {
       "key": "gait",
-      "title": "Animation speed (frames/s)",
+      "title": "Stride animation (frames/s)",
       "kind": "slider",
       "min": 2,
       "max": 24,
@@ -37,8 +64,31 @@
       "default": 8
     },
     {
+      "key": "moods",
+      "title": "Solo roaming · stretch & sprint",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "tap",
+      "title": "Tap the cat to react or wake it",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "corner",
+      "title": "DVD · hop on a corner hit",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "menuLook",
+      "title": "Size & shadows",
+      "kind": "note"
+    },
+    {
       "key": "scale",
-      "title": "Scale (%)",
+      "title": "Cat size (%)",
       "kind": "slider",
       "min": 30,
       "max": 350,
@@ -47,48 +97,18 @@
     },
     {
       "key": "shade",
-      "title": "Shade nearby icon corners",
+      "title": "Darken nearby icon corners",
       "kind": "switch",
       "default": true
     },
     {
       "key": "radius",
-      "title": "Shade radius (pt)",
+      "title": "Shadow reach (pt)",
       "kind": "slider",
       "min": 45,
       "max": 240,
       "step": 5,
       "default": 100
-    },
-    {
-      "key": "moods",
-      "title": "Idle, stretch and sprint",
-      "kind": "switch",
-      "default": true
-    },
-    {
-      "key": "dock",
-      "title": "Dock mode: flips, parkour & naps",
-      "kind": "switch",
-      "default": true
-    },
-    {
-      "key": "followIcons",
-      "title": "Icons and folders follow Tilcayo (Dock off, speed below 700)",
-      "kind": "switch",
-      "default": false
-    },
-    {
-      "key": "tap",
-      "title": "React to taps",
-      "kind": "switch",
-      "default": true
-    },
-    {
-      "key": "corner",
-      "title": "DVD corner surprise",
-      "kind": "switch",
-      "default": true
     }
   ]
 }

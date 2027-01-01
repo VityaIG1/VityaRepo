@@ -8,6 +8,7 @@ function env(prefs, classes, opts = {}) {
     const id = ++timer; queue.set(id, { at: now+s*1000, period: repeat ? s*1000 : 0, f }); return () => queue.delete(id);
   };
   return { calls, lines, queue, clock: () => now, change: () => onPrefs(), toggle: v => onSwitch(v),
+    stall(seconds) { const dt=seconds*1000; now+=dt; for(const t of queue.values()) t.at+=dt; },
     advance(seconds) {
       const until = now+seconds*1000;
       for (let i = 0; i < 20000; i++) {
@@ -37,7 +38,7 @@ function testCat(mode, compositor = false, effects = false) {
   let iconScans=0, followerWrites=0, nativeIconList=false;
   const curves=[], removed=[], physics={}, transforms=[], copies=[];
   function curveFor(key) { return { key, setValues_(p){this.p=Array.from(p, v=>Array.from(v));}, setCalculationMode_(v){this.format=v;}, setDuration_(v){this.duration=v;}, setRemovedOnCompletion_(v){this.removes=v;}, setFillMode_(v){this.fill=v;} }; }
-  const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ const t=Math.min(7, (j.clock()-curveAt)/60), a=Math.floor(t), b=Math.min(a+1, 7); return liveCurve ? liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)) : points.at(-1); }})});
+  const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ if (!liveCurve) return points.at(-1); const n=liveCurve.p.length-1; const t=Math.min(n,(j.clock()-curveAt)/(1000*liveCurve.duration)*n), a=Math.floor(t), b=Math.min(a+1,n); return liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)); }})});
   function v(name) {
     let children=[], parent=null, size=[0,0,0,0], hidden=false, alpha=1, tag=0, center=[];
     let followerCurve=null, followerAt=0;
@@ -84,7 +85,7 @@ function testCat(mode, compositor = false, effects = false) {
     moveTo:(a,b,c,d)=>{x=a;y=b;dx=c;dy=d;}, corner:()=>jumpAt,
     dock:()=>dockPosition(Date.now()), rescan:()=>{dockAt=-Infinity;iconScanned=null;shadeAt=-Infinity;},
     sleeping:sleepBlend, sleepView:()=>bedView, zView:()=>zView,
-    perches:()=>perches, hops:()=>hops, air:()=>air, snakeGap:()=>snakeGap });`;
+    perches:()=>perches, hops:()=>hops, air:()=>air, snakeGap:()=>snakeGap, makeHops, rememberLanding, recent:()=>recentLandings.length });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
     const wait = (name,timeout=18) => {
@@ -101,14 +102,17 @@ function testCat(mode, compositor = false, effects = false) {
     assert.equal(physics.state(),'dockIdle','lands directly on Dock instead of walking');
     const base=Array.from(physics.xy());
     assert(Math.abs(base[1]-physics.dock().y)<.001);
-    wait('flip'); j.advance(.35);
-    assert.deepEqual(Array.from(physics.xy()),base,'flip keeps its Dock anchor');
-    assert(transforms.some(t=>t[0]<-.74 && t[3]<-.74),'body turns upside down during flip');
+    wait('dockWalk'); j.advance(.24);
+    assert(Math.abs(physics.xy()[0]-base[0])>10,'cat walks along Dock before the show');
+    wait('dockPlay'); wait('flip'); const takeoff=Array.from(physics.xy());
+    j.advance(.35);
+    assert.deepEqual(Array.from(physics.xy()),takeoff,'flip keeps its new Dock anchor');
+    assert(transforms.some(t=>Math.abs(t[0])>.62 && t[3]<-.65),'body turns upside down during flip');
     wait('jump');
     assert(physics.perches().length>=3,'parkour scans with icon shade off');
     assert(!physics.perches().some(p=>p[0]===163),'hidden page icon cannot be a landing');
     const from=physics.air().from.slice(), first=physics.air().to.slice();
-    assert.deepEqual(Array.from(from),base);
+    assert.deepEqual(Array.from(from),takeoff);
     assert(first[1]<from[1],'leaps directly from Dock after flip');
     assert(physics.hops().length>=2,'multiple icon ledges plus Dock return');
     j.advance(.23);
@@ -116,26 +120,41 @@ function testCat(mode, compositor = false, effects = false) {
     else assert(points.at(-1)[1]<from[1]-20,'arc visible on fallback');
     assert(transforms.some(([a,b,c,d])=>Math.abs(b)>.08 && d<.98),'stretches and rotates');
     wait('perch'); assert.deepEqual(Array.from(physics.xy()),Array.from(first));
-    wait('dockRest'); assert.deepEqual(Array.from(physics.xy()),base,'returns to the Dock without walking');
-    wait('doze'); j.advance(.3);
+    wait('dockRest'); const returned=Array.from(physics.xy());
+    assert.equal(returned[1],base[1],'lands on the Dock');
+    assert.notEqual(returned[0],takeoff[0],'lands on the other side');
+    assert(physics.recent()>=2,'landings enter the route history');
+    wait('dockStroll'); wait('doze'); const sleepAt=Array.from(physics.xy());
+    assert.notEqual(sleepAt[0],returned[0],'walks along Dock before sleeping'); j.advance(.3);
     assert(physics.sleeping(j.clock())>.15 && physics.sleeping(j.clock())<.70,'smooth doze');
     assert(physics.sleepView().alpha()>0 && physics.sleepView().alpha()<1);
     wait('sleep'); j.advance(.35);
     assert.equal(physics.sleepView().alpha(),1);
-    j.advance(.35); assert.deepEqual(Array.from(physics.xy()),base,'sleep stays on the Dock');
+    j.advance(.35); assert.deepEqual(Array.from(physics.xy()),sleepAt,'sleep stays on the Dock');
     assert(physics.zView().alpha()>0,'animated Z sprite');
-    const fingers={count:()=>1,anyObject:()=>({phase:()=>phase,locationInView_:()=>[base[0],base[1]+5]})};
+    const fingers={count:()=>1,anyObject:()=>({phase:()=>phase,locationInView_:()=>[sleepAt[0],sleepAt[1]+5]})};
     let phase=0,calls=0; const event={type:()=>0,allTouches:()=>fingers};
     j.calls['sendEvent:'](win,()=>{calls++;},event);
     phase=3; j.calls['sendEvent:'](win,()=>{calls++;},event);
     assert.equal(calls,2,'passes taps to UIKit'); assert.equal(physics.state(),'wake','tap wakes the cat');
     j.advance(.3); assert(physics.sleepView().alpha()>0 && physics.sleepView().alpha()<1,'smooth wake');
     wait('dockIdle'); assert(physics.sleepView().isHidden()); assert(physics.zView().isHidden());
-    wait('jump'); iconPool=[]; physics.rescan(); j.advance(.3);
-    assert.equal(physics.state(),'dockRest','a changing page cancels unavailable landing targets');
-    assert.deepEqual(Array.from(physics.xy()),base);
+    const varied=Array.from({length:12},(_,i)=>mkIcon(24+i%4*88,250+Math.floor(i/4)*122));
+    iconPool=varied.map(e=>e.icon); physics.rescan(); wait('jump');
+    const opening=new Set();
+    for (let round=0; round<4; round++) {
+      const route=physics.makeHops().slice(0,-1);
+      assert(route.length>=4,'route uses multiple distinct icons');
+      assert.equal(new Set(route.map(p=>p.join())).size,route.length);
+      opening.add(route[0].join()); route.forEach(physics.rememberLanding);
+    }
+    assert(opening.size>=3,'recent landings produce fresh openings on the same page');
+    assert(physics.recent()<=22,'landing history stays bounded');
+    iconPool=[]; physics.rescan(); j.advance(.3);
+    assert(['dockRest','dockStroll','doze'].includes(physics.state()),'a changing page cancels unavailable landing targets');
+    assert.equal(physics.xy()[1],base[1]);
     wait('sleep'); wait('flip'); wait('doze');
-    assert.deepEqual(Array.from(physics.xy()),base,'no icons: stays at the Dock and naps');
+    assert.equal(physics.xy()[1],base[1],'no icons: stays at the Dock and naps');
     showDock=false; physics.rescan(); j.advance(.075);
     assert.equal(physics.state(),'dockWait'); assert(root.children()[0].isHidden(),'no movement when the Dock is missing');
     showDock=true; physics.rescan(); j.advance(.075);
@@ -249,17 +268,31 @@ function testCat(mode, compositor = false, effects = false) {
       assert.equal(chain.length,24,'no missing tail on a dense page');
       assert(chain.every(c=>c.followerCurve()),'every icon receives a native curve');
       assert.equal(new Set(chain.map(c=>c.followerAt())).size,1,'all icons use the same compositor time');
+      assert.equal(chain[0].followerAt(),curveAt,'the cat and the chain start on the same tick');
+      assert.equal(chain[0].followerCurve().duration,liveCurve.duration,'the cat and chain have the same lookahead');
+      assert(liveCurve.duration>=.65,'curves keep moving through a temporary JS stall');
       const points=chain.map(c=>c.center());
       const distances=points.slice(1).map((p,i)=>Math.hypot(p[0]-points[i][0],p[1]-points[i][1]));
       assert(distances.every(d=>d>19 && d<48),`tail stays compact through turns: ${distances}`);
       j.advance(.009);
       assert(chain.every((c,i)=>Math.hypot(c.center()[0]-points[i][0],c.center()[1]-points[i][1])>.12),'all 24 interpolate between timer ticks');
+      const stalled=chain.map(c=>c.center()), catAt=cLayer.presentationLayer().position();
+      j.stall(.32);
+      assert(chain.every((c,i)=>Math.hypot(c.center()[0]-stalled[i][0],c.center()[1]-stalled[i][1])>4),'all 24 move during a 320ms JS stall');
+      const catAfter=cLayer.presentationLayer().position();
+      assert(Math.hypot(catAt[0]-catAfter[0],catAt[1]-catAfter[1])>8,'the cat keeps moving during the same stall');
       const sameChain=chain.slice(); dense[0].under.setAlpha_(.8); physics.rescan(); j.advance(.45);
       assert.deepEqual(copies.filter(c=>c.superview()),sameChain,'rescan keeps and does not regather the active chain');
       assert.equal(dense[0].under.alpha(),0,'a system redraw does not leave a duplicate icon behind');
       prefs.followIcons=false; j.change();
       assert.equal(dense[0].under.alpha(),.8,'restore the most recent system opacity');
       assert(chain.every(c=>!c.superview()&&!c.followerCurve()),'remove all native animations on disable');
+    }
+    prefs.followIcons=true; prefs.moods=true; prefs.mode='Patrol'; j.change();
+    for (let i=0;i<36;i++) {
+      const before=Array.from(physics.xy()); j.advance(.2);
+      assert.equal(physics.state(),'walk','no idle or dash transition during following');
+      assert(Math.hypot(physics.xy()[0]-before[0],physics.xy()[1]-before[1])>1,'no halt in roaming');
     }
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false);
@@ -306,4 +339,5 @@ assert(!packages[0].prefs.some(p=>p.key==='paws'));
 assert(!packages[0].script.includes('paw-'));
 for (const compositor of [false,true]) testCat('Patrol', compositor, true);
 assert.equal(packages[0].prefs.find(p=>p.key==='followIcons').default,false);
+assert.deepEqual(packages[0].prefs.filter(p=>p.kind==='note').map(p=>p.key),['menuPlay','menuParade','menuMotion','menuLook']);
 console.log('Tilcayo 1.0: package integrity, movement, late/sparse Dock parkour and sleep, icon snake, folders, label restoration, spacing, throttling and speed guard OK');

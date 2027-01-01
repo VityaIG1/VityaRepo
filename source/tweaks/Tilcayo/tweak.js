@@ -17,21 +17,24 @@
   let x = 0, y = 0, dx = 1, dy = 0, turnAt = 0, lane = 0, phase = 0, seed = 0x544c4359;
 
   const SNAKE_LIMIT = 700, SNAKE_SCAN = 1400, SNAKE_SCALE = .75;
-  const SNAKE_REFRESH = 150, SNAKE_STEP = .065, SNAKE_SAMPLES = 4, SNAKE_KEY = 'Tilcayo.follower';
+  const SNAKE_REFRESH = 220, SNAKE_STEP = .08, SNAKE_SAMPLES = 9, SNAKE_KEY = 'Tilcayo.follower';
   let snake = [], snakePending = [], snakePath = [], snakeGap = 0, snakeHead = 0;
   let snakeAt = -Infinity, snakeBottom = 0, snakeBroken = false, snakeReport = '', snakeEligible = 0;
-  let snakeQueueAt = -Infinity;
+  let snakeQueueAt = -Infinity, sharedMotion = null, patrolArc = null;
   const drivesSnake = c => !!c && c.followIcons && !c.dock && c.speed < SNAKE_LIMIT;
 
   let obstacles = [], perches = [], route = [], routeI = 0, routeAt = 0, dock = null, dockAt = -Infinity;
   let state = 'walk', stateAt = 0, until = 0, nextMood = 0, jumpAt = -Infinity;
   let air = null, hops = [], anchor = null, parkourScan = null, parkourReport = '';
-  const preparingParkour = () => state === 'dockIdle' || state === 'flip' || state === 'dockReady';
+  let dockLeg = null, dockHome = null, dockAct = 0;
+  const recentLandings = [];
+  const preparingParkour = () => ['dockIdle','dockWalk','dockPlay','flip','dockReady'].includes(state);
+  const dockMoving = () => state === 'dockWalk' || state === 'dockStroll';
   let lastPose = '', touch = null, bedView, zView, sleepBroken = false, sleepPaint = null, sleepAt = -Infinity;
   const mix = (a, b, t) => a + (b-a)*t;
   const ease = t => { t = clamp(t, 0, 1); return t*t*(3-2*t); };
   const napping = () => state === 'doze' || state === 'sleep' || state === 'wake';
-  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'dockReady' || state === 'flip' || state === 'perch' || state === 'stretch';
+  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'dockReady' || state === 'flip' || state === 'perch' || state === 'dockPlay' || state === 'stretch';
   const flag = (key, fallback = true) => {
     const value = textPref(key);
     return value ? !/^(false|0|no|off)$/i.test(value) : fallback;
@@ -59,6 +62,7 @@
     }
     if (!config || next.shade !== config.shade) clearIcons();
     if (!next.moods && (state === 'stretch' || state === 'dash')) stateTo('walk', Date.now(), 0);
+    if (!config || mode !== config.mode || drivesSnake(next) !== drivesSnake(config)) patrolArc = null;
     if (drivesSnake(next) !== drivesSnake(config)) { clearIcons(); snakeReport = ''; }
     if (next.followIcons && !next.dock && next.speed >= SNAKE_LIMIT &&
         (!config || !config.followIcons || config.dock || config.speed < SNAKE_LIMIT))
@@ -68,7 +72,8 @@
       clearIcons(); dockAt = -Infinity; jumpAt = -Infinity;
       resetDock(Date.now(), next.dock);
     }
-    config = next;
+    config = next; sharedMotion = null;
+    if (drivesSnake(next) && (state === 'stretch' || state === 'dash')) stateTo('walk',Date.now(),0);
     pathAt = shadeAt = snakeAt = -Infinity;
     failures = 0; shadeBroken = false;
     return true;
@@ -198,16 +203,25 @@
     state = value; stateAt = now; until = now + duration; pathAt = -Infinity; resetRoute();
   }
   function resetDock(now, useDock) {
-    air = anchor = null; hops = []; parkourScan = null;
+    air = anchor = null; dockLeg = dockHome = null; hops = []; parkourScan = null;
     stateTo(useDock ? 'dockWait' : 'walk', now, 0);
   }
   function dockSpot() { return [(dock.left+dock.right)/2, dock.y]; }
-  function dockSit(now, afterRun = false) {
+  function dockSit(now, afterRun = false, keepSpot = afterRun) {
     air = anchor = null; hops = [];
-    [x,y] = dockSpot();
+    if (!keepSpot) [x,y] = dockSpot();
+    else { x = clamp(x,dock.left,dock.right); y = dock.y; }
     if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
     cat.setCenter_([x,y]);
-    stateTo(afterRun ? 'dockRest' : 'dockIdle', now, afterRun ? 430 : 320);
+    stateTo(afterRun ? 'dockRest' : 'dockIdle', now, afterRun ? 180 : 160);
+  }
+  function dockWalk(now, back) {
+    const width = dock.right-dock.left;
+    const left = dock.left+width*.12, right = dock.right-width*.12;
+    const to = x < (left+right)/2 ? right : left;
+    if (Math.abs(to-x)<10) { stateTo(back ? 'doze' : 'dockPlay',now,back ? 820 : 340); return; }
+    dockLeg = {from:clamp(x,dock.left,dock.right),to}; dx = Math.sign(to-x);
+    stateTo(back ? 'dockStroll' : 'dockWalk',now,clamp(130+Math.abs(to-x)/(95+config.speed*.25)*1000,350,1150));
   }
   const gap = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
   function ledges() {
@@ -215,31 +229,43 @@
       .map(r => [clamp(r[0]+r[2]*.5,points[0],points[1]), Math.max(points[2],r[1]-size*.465)])
       .filter(p => p[1]<dock.y-12);
   }
+  function landingKey(p) { return p.map(v=>Math.round(v/10)).join('/'); }
+  function rememberLanding(p) {
+    recentLandings.push(landingKey(p));
+    if (recentLandings.length > 22) recentLandings.shift();
+  }
   function makeHops() {
-    const land = dockSpot(), pool = ledges();
-    const span = clamp(Math.max((points[1]-points[0])*.88,(points[3]-points[2])*.43),190,380);
-    const neighbors = a => pool.filter(p=>gap(p,a)>=28 && gap(p,a)<=span).sort((a1,b1)=>gap(a1,a)-gap(b1,a));
-    // The opening and return jumps may need to span a sparse page. Grid-to-grid hops stay shorter.
-    const entry = pool.filter(p=>gap(p,land)>=16).sort((a,b)=>gap(a,land)-gap(b,land)).slice(0,9);
-    let best = [], score = -Infinity;
-    function visit(path) {
-      const from = path.at(-1);
-      const value = path.length*10 - (gap(path[0],land)+gap(from,land))*.003 + random()*.3;
-      if (value > score) { best = path; score = value; }
-      if (path.length === 4) return;
-      for (const p of neighbors(from).filter(p=>!path.includes(p)&&path.every(other=>gap(p,other)>12)).slice(0,4)) visit([...path,p]);
+    const land = dockHome || dockSpot(), pool = ledges();
+    const span = clamp(Math.max((points[1]-points[0])*.92,(points[3]-points[2])*.50),210,440);
+    const visited = new Map();
+    recentLandings.forEach((key,i)=>visited.set(key,(visited.get(key)||0)+1+i/recentLandings.length));
+    const path = [];
+    const wanted = Math.min(pool.length,4+Math.floor(random()*3));
+    let from = [x,y];
+    while (path.length < wanted) {
+      let best = null, value = -Infinity;
+      for (const p of pool) {
+        const d = gap(p,from);
+        if (d<22 || (path.length && d>span) || path.some(other=>gap(other,p)<16)) continue;
+        const score = -(visited.get(landingKey(p))||0)*4 - d*.006 + random()*2.5 + (p[1]<from[1]? .28 : 0);
+        if (score>value) { value=score; best=p; }
+      }
+      if (!best) break;
+      path.push(best); from=best;
     }
-    for (const p of entry) visit([p]);
-    return best.length ? [...best,land] : [];
+    return path.length ? [...path,land] : [];
   }
   function startHop(now) {
     const to = hops.shift(), from = [x,y], distance = gap(to,from);
     const duration = clamp(260+distance/(240+config.speed*.58)*1000,390,distance>340 ? 1450 : 1000);
-    air = { from, to, height: clamp(size*.28+distance*.08,18,75), home: !hops.length };
+    const style = !hops.length ? 2 : Math.floor(random()*3);
+    air = { from, to, height: clamp(size*(style===1?.57:.36)+distance*.10,24,102), home: !hops.length, style };
     if (Math.abs(to[0]-x)>2) dx = Math.sign(to[0]-x);
     stateTo('jump',now,duration);
   }
   function launchParkour(now) {
+    const width = dock.right-dock.left;
+    dockHome = [x<(dock.left+dock.right)/2 ? dock.right-width*.16 : dock.left+width*.16,dock.y];
     hops = makeHops();
     if (!hops.length) return false;
     const report = 'jumping via ' + (hops.length-1) + ' landing(s)';
@@ -252,7 +278,8 @@
       return;
     }
     if (state === 'dockWait') { dx = face || 1; dy = 0; dockSit(now); return; }
-    const land = dockSpot();
+    if (dockHome) { dockHome = [clamp(dockHome[0],dock.left,dock.right),dock.y]; }
+    const land = dockHome || dockSpot();
     if (state === 'jump' || state === 'perch') {
       if (!scan) {
         const active = ledges();
@@ -261,14 +288,17 @@
       }
       if (hops.length) hops[hops.length-1] = land;
       if (air && air.home) air.to = land;
-    } else { [x,y] = land; }
+    } else { x = clamp(x,dock.left,dock.right); y = dock.y; }
     if (state === 'dockReady' && parkourScan !== perches && !scan) {
       parkourScan = perches;
       if (launchParkour(now)) return;
     }
     if (now < until) return;
     switch (state) {
-      case 'dockIdle': stateTo('flip',now,620); break;
+      case 'dockIdle': dockWalk(now,false); break;
+      case 'dockWalk': x = clamp(dockLeg.to,dock.left,dock.right); stateTo('dockPlay',now,365); break;
+      case 'dockPlay': dockAct = (dockAct+1)%3; stateTo('flip',now,625); break;
+      case 'dockStroll': x = clamp(dockLeg.to,dock.left,dock.right); stateTo('doze',now,820); break;
       case 'flip':
         if (scan || !launchParkour(now)) {
           parkourScan = perches;
@@ -285,18 +315,20 @@
         const landing = air;
         [x,y] = landing.to; air = null;
         if (landing.home) dockSit(now,true);
-        else { anchor = landing.to; stateTo('perch',now,145+random()*95); }
+        else { anchor = landing.to; rememberLanding(anchor); stateTo('perch',now,105+random()*125); }
         break;
       }
       case 'perch': startHop(now); break;
-      case 'dockRest': stateTo('doze',now,820); break;
+      case 'dockRest': dockWalk(now,true); break;
       case 'doze': stateTo('sleep',now,4200+random()*5000); break;
       case 'sleep': stateTo('wake',now,880); break;
-      case 'wake': dockSit(now); break;
+      case 'wake': dockSit(now,false,true); break;
     }
   }
   function mood(now) {
     if (config.dock) { dockMood(now); return; }
+    // The followers require a continuously moving head. Keep idle tricks for solo mode.
+    if (drivesSnake(config) && !snakeBroken) return;
     if (state !== 'walk' && now >= until) {
       const dash = state === 'stretch' && until-stateAt === 420;
       stateTo(dash ? 'dash' : 'walk', now, dash ? 1050 : 0);
@@ -376,17 +408,20 @@
   }
   function refreshRoute(now) {
     if (config.dock || config.mode !== 'Aisles' || (state !== 'walk' && state !== 'dash')) return;
-    if (now < routeAt || (route.length && routeI < route.length)) return;
+    if (route.length && routeI < route.length) return;
+    if (now < routeAt) return;
     if (iconScanned !== null && !scan) route = planPath([x,y], null, points, obstacles, clamp(size*.22,5,20));
-    routeI = 0; routeAt = now + 450; pathAt = -Infinity;
+    routeI = 0; routeAt = now + (drivesSnake(config) ? (route.length ? 0 : 160) : 450);
+    if (!drivesSnake(config)) pathAt = -Infinity;
   }
   function follow(distance) {
     while (distance > 0.01 && routeI < route.length) {
       const target = route[routeI], mx = target[0] - x, my = target[1] - y, gap = Math.hypot(mx, my);
       if (gap > .01) { dx = mx/gap; dy = my/gap; }
       if (gap <= distance) { x = target[0]; y = target[1]; distance -= gap; routeI++; }
-      else { x += dx*distance; y += dy*distance; break; }
+      else { x += dx*distance; y += dy*distance; return 0; }
     }
+    return distance;
   }
   function cornerTime(distance, left, right, top, bottom) {
     if (right <= left || bottom <= top || !dx || !dy) return false;
@@ -395,19 +430,55 @@
     const b = ((dy > 0 ? bottom-y : y-top)/Math.abs(dy))*norm;
     return a >= 0 && b >= 0 && Math.max(a,b) <= distance + .001 && Math.abs(a-b) <= 2;
   }
+  function paradePatrol(distance) {
+    const [left,right,top,bottom] = points;
+    const row = i => top+(bottom-top)*[.33,.55,.73,.55][i];
+    for (let n=0;n<4 && distance>.001;n++) {
+      if (patrolArc) {
+        const a = patrolArc, end = Math.PI*a.radius, travel = Math.min(distance,end-a.travel);
+        const at = a.travel+travel, t = at/a.radius;
+        x = a.x+a.dir*a.radius*Math.sin(t);
+        y = mix(a.y,a.next,(1-Math.cos(t))/2);
+        dx = t<Math.PI*.5 ? a.dir : -a.dir;
+        distance -= travel;
+        if (at>=end-.001) { patrolArc = null; lane = (lane+1)%4; }
+        else patrolArc = {...a,travel:at};
+        continue;
+      }
+      const dir = dx<0 ? -1 : 1, next = row((lane+1)%4);
+      const radius = Math.min(Math.abs(next-row(lane))*.5,(right-left)*.27,62);
+      if (radius<9) { [x,dx] = bounce(x+dir*distance,dir,left,right); return; }
+      const edge = dir>0 ? right-radius : left+radius;
+      const remaining = Math.max(0,(edge-x)*dir), travel = Math.min(distance,remaining);
+      x += dir*travel;
+      y += clamp(row(lane)-y,-travel*.55,travel*.55);
+      distance -= travel;
+      if (remaining-travel<.001) {
+        const actualRadius = Math.max(0,Math.min(radius,dir>0?right-x:x-left));
+        if (actualRadius<9) { dx=-dir; lane=(lane+1)%4; }
+        else patrolArc = {x,y,next,dir,radius:actualRadius,travel:0};
+      }
+    }
+  }
   function move(dt, now, predict) {
     const [left, right, top, bottom] = points;
     if (state === 'jump' && air) {
-      const u = ease((jumpPhase(now)-.10)/.77);
+      const t = jumpTravel(now), u = t*t*(2-t);
       x = mix(air.from[0],air.to[0],u); y = mix(air.from[1],air.to[1],u); return;
     }
+    if (dockMoving() && dock && dockLeg) { x = mix(dockLeg.from,dockLeg.to,ease(jumpPhase(now))); y = dock.y; return; }
     if (config.dock || still()) return;
-    const distance = dt * config.speed * (state === 'dash' ? 1.75 : 1);
-    if (config.mode === 'Aisles') { follow(distance); return; }
-    if (!predict && config.mode === 'DVD' && config.corner && now - jumpAt > 600 && cornerTime(distance,left,right,top,bottom)) {
+    let distance = dt * config.speed * (state === 'dash' ? 1.75 : 1);
+    if (config.mode === 'Aisles') {
+      distance = follow(distance);
+      if (!drivesSnake(config) || distance<=.01) return;
+      // At the end of an aisle keep coasting while the next route is prepared.
+    }
+    if (!predict && !drivesSnake(config) && config.mode === 'DVD' && config.corner && now - jumpAt > 600 && cornerTime(distance,left,right,top,bottom)) {
       jumpAt = now; pathAt = -Infinity;
     }
     if (config.mode === 'Patrol') {
+      if (drivesSnake(config) && !snakeBroken) { paradePatrol(distance); return; }
       const last = dx;
       [x, dx] = bounce(x + dx * distance, dx, left, right);
       if (dx !== last) lane = (lane + 1) % 4;
@@ -510,7 +581,7 @@
     entries = fresh;
     if (JSON.stringify(obstacles) !== JSON.stringify(scan.boxes)) {
       obstacles = scan.boxes;
-      if (state === 'walk' || state === 'dash') { resetRoute(); pathAt = -Infinity; }
+      if (state === 'walk' || state === 'dash') { resetRoute(); if (!active) pathAt = -Infinity; }
     }
     perches = scan.ledges;
     if (dockMode) iconScanned = now;
@@ -702,41 +773,34 @@
   }
   function snakeTargets(history, traveled, at) {
     const result = [];
-    let j = history.length-1, previous = null, previousOffset = 0, extra = 0;
-    const pointAt = target => {
+    let j = history.length-1;
+    // Fixed distance slots: no extra offset that appears/disappears at a turn.
+    for (const e of snake) {
+      const target = traveled-slotAt(e,at);
       while (j > snakeHead && history[j][1] > target) j--;
       while (j+1 < history.length && history[j+1][1] < target) j++;
       const [a,d] = history[j], [b,end] = history[j+1] || history[j];
       const t = clamp((target-d)/Math.max(.001,end-d),0,1);
-      return [mix(a[0],b[0],t),mix(a[1],b[1],t)];
-    };
-    // Everyone samples the same trail; give tight reversals additional room.
-    for (const e of snake) {
-      const offset = slotAt(e,at);
-      const target = traveled-offset-extra;
-      let p = pointAt(target);
-      const minimum = Math.min(snakeGap*.75,(offset-previousOffset)*.88);
-      if (previous && minimum>0 && gap(p,previous)<minimum) {
-        for (let n=1;n<=9;n++) {
-          const shift = n*snakeGap*.16, candidate = pointAt(target-shift);
-          if (gap(candidate,previous)>=minimum) {
-            let lo = shift-snakeGap*.16, hi = shift;
-            for (let k=0;k<4;k++) {
-              const mid = (lo+hi)/2;
-              if (gap(pointAt(target-mid),previous)<minimum) lo = mid; else hi = mid;
-            }
-            extra += hi; p = pointAt(target-hi); break;
-          }
-        }
-      }
-      previous = p; previousOffset = offset;
       const u = ease((at-e.joined)/650);
       result.push([
-        clamp(mix(e.origin[0],p[0],u),area[0]+e.w/2,area[0]+area[2]-e.w/2),
-        clamp(mix(e.origin[1],p[1],u),area[1]+e.h/2,snakeBottom-e.h/2),
+        clamp(mix(e.origin[0],mix(a[0],b[0],t),u),area[0]+e.w/2,area[0]+area[2]-e.w/2),
+        clamp(mix(e.origin[1],mix(a[1],b[1],t),u),area[1]+e.h/2,snakeBottom-e.h/2),
       ]);
     }
     return result;
+  }
+  function motionFrames(now) {
+    if (sharedMotion && sharedMotion.now===now) return sharedMotion.frames;
+    const saved = [x,y,dx,dy,phase,lane,turnAt,seed,routeI,patrolArc], frames = [];
+    try {
+      for (let k=0;k<=SNAKE_SAMPLES;k++) {
+        const at = now+k*SNAKE_STEP*1000;
+        if (k) for (let sub=1;sub<=4;sub++) advance(SNAKE_STEP/4,at-(4-sub)*SNAKE_STEP*250,true);
+        frames.push({at,cat:center(at),foot:snakePoint()});
+      }
+    } finally { [x,y,dx,dy,phase,lane,turnAt,seed,routeI,patrolArc] = saved; }
+    sharedMotion = {now,frames};
+    return frames;
   }
   function renderSnake(now) {
     const native = nativeMotion && snake.some(e=>e.layer);
@@ -747,17 +811,12 @@
     const history = mark[1] > last[1] ? snakePath.concat([mark]) : snakePath.slice();
     const samples = [snakeTargets(history,mark[1],now)];
     if (animate) {
-      const saved = [x,y,dx,dy,phase,lane,turnAt,seed,routeI];
       let traveled = mark[1], prior = mark[0];
-      try {
-        for (let k=1; k<=SNAKE_SAMPLES; k++) {
-          const at = now+k*SNAKE_STEP*1000;
-          advance(SNAKE_STEP,at,true);
-          const p = snakePoint(); traveled += gap(p,prior);
-          history.push([p,traveled]); prior = p;
-          samples.push(snakeTargets(history,traveled,at));
-        }
-      } finally { [x,y,dx,dy,phase,lane,turnAt,seed,routeI] = saved; }
+      for (const frame of motionFrames(now).slice(1)) {
+        const p = frame.foot; traveled += gap(p,prior);
+        history.push([p,traveled]); prior = p;
+        samples.push(snakeTargets(history,traveled,frame.at));
+      }
     }
     const values = new Map();
     const pointValue = p => {
@@ -776,7 +835,7 @@
             const k = Math.floor(at), a = e.curve.ps[k], b = e.curve.ps[Math.min(k+1,SNAKE_SAMPLES)];
             ps[0] = [mix(a[0],b[0],at-k),mix(a[1],b[1],at-k)];
           } else ps[0] = e.p;
-          if (ps.every(p=>gap(p,ps[0])<.4)) continue;
+          if (ps.every(p=>gap(p,ps[0])<.05)) continue;
           const animation = keyframeClass.animationWithKeyPath_('position');
           animation.setValues_(ps.map(pointValue));
           animation.setCalculationMode_('linear');
@@ -900,10 +959,11 @@
     } catch (error) { sleepBroken = true; try { hideSleep(); } catch (_) {} log('Tilcayo: sleep art unavailable:', String(error)); }
   }
   function jumpPhase(now) { return clamp((now-stateAt)/Math.max(1,until-stateAt),0,1); }
+  function jumpTravel(now) { return clamp((jumpPhase(now)-.12)/.76,0,1); }
   function center(now) {
     if (state === 'jump' && air) {
-      const t = clamp((jumpPhase(now)-.10)/.77,0,1);
-      const arc = 4*t*(1-t)*air.height;
+      const t = jumpTravel(now);
+      const arc = Math.sin(Math.PI*t)**(air.style===1?.72:1.22)*air.height;
       return [x, Math.max(points[2],y-arc)];
     }
     if (state === 'flip') {
@@ -929,6 +989,11 @@
     } else if (state === 'stretch') {
       const q = Math.sin(Math.PI*jumpPhase(now));
       sx += .18*q; sy -= .2*q; lift = size*.07*q;
+    } else if (state === 'dockPlay') {
+      const q = Math.sin(jumpPhase(now)*Math.PI);
+      const wiggle = Math.sin(jumpPhase(now)*Math.PI*4);
+      sx += (dockAct===0 ? .25 : -.10)*q; sy += (dockAct===1 ? .23 : -.14)*q;
+      tilt = direction*(dockAct===2 ? .27*wiggle : .15*q); lift = -size*.07*q;
     } else if (state === 'flip') {
       const p = jumpPhase(now), t = clamp((p-.13)/.74,0,1);
       const squash = .25*Math.sin(Math.PI*clamp(p/.19,0,1)) + .31*Math.sin(Math.PI*clamp((p-.83)/.17,0,1));
@@ -936,13 +1001,15 @@
       sx += squash*.92-tuck*.14; sy -= squash+tuck*.19;
       lift = size*squash*.43; tilt = direction*2*Math.PI*ease(t);
     } else if (state === 'jump') {
-      const p = jumpPhase(now), crouch = Math.sin(Math.PI*clamp(p/.23,0,1));
-      const impact = Math.sin(Math.PI*clamp((p-.76)/.24,0,1));
-      const flight = Math.sin(Math.PI*clamp((p-.16)/.68,0,1));
-      const squash = .25*crouch + .38*impact;
-      sx += squash*.95+.22*flight; sy -= squash+.11*flight;
-      tilt = direction*.40*flight*(p*2-1);
-      lift = size*(squash*.43+.045*flight);
+      const p = jumpPhase(now), t = jumpTravel(now), flight = Math.sin(Math.PI*t);
+      const crouch = Math.sin(Math.PI*clamp(p/.17,0,1));
+      const impact = Math.sin(Math.PI*clamp((p-.83)/.15,0,1));
+      const squash = .34*crouch + .40*impact;
+      const style = air ? air.style : 0;
+      sx += squash+flight*(style===1?-.13:.31);
+      sy -= squash; sy += flight*(style===1?.32:-.14);
+      tilt = direction*(style===2 ? .48 : .62)*flight*(t*2-1);
+      lift = size*(squash*.44-.035*flight);
     }
     const jump = (now-jumpAt)/380;
     if (state !== 'jump' && jump > 0 && jump < 1) { const power = Math.sin(jump*Math.PI); sx -= .11*power; sy += .15*power; }
@@ -956,8 +1023,9 @@
   // Core Animation interpolates jump and walking positions on the display compositor.
   function drawPath(now) {
     const saved = [x, y, dx, dy, phase, lane, turnAt, seed, routeI];
-    const positions = [center(now)];
-    try {
+    const following = drivesSnake(config) && !snakeBroken;
+    const positions = following ? motionFrames(now).map(frame=>frame.cat.slice()) : [center(now)];
+    if (!following) try {
       for (let i = 1; i <= PATH_SAMPLES; i++) {
         const at = now + i * PATH_STEP * 1000;
         advance(PATH_STEP, at, true);
@@ -978,7 +1046,7 @@
       const curve = keyframeClass.animationWithKeyPath_('position');
       curve.setValues_(positions.map(p => valueClass.valueWithCGPoint_(p)));
       curve.setCalculationMode_('linear');
-      curve.setDuration_(PATH_STEP * PATH_SAMPLES);
+      curve.setDuration_(following ? SNAKE_STEP*SNAKE_SAMPLES : PATH_STEP*PATH_SAMPLES);
       curve.setRemovedOnCompletion_(false);
       curve.setFillMode_('forwards');
       layer.addAnimation_forKey_(curve, PATH_KEY);
@@ -992,7 +1060,8 @@
   function step(now) {
     if (!points || !enabled || inApp) return;
     // A slow bridge call does not change walking speed; subdivide to keep turns stable.
-    const dt = clamp((now - previous) / 1000, 0, PATH_STEP * PATH_SAMPLES);
+    const following = drivesSnake(config) && !snakeBroken;
+    const dt = clamp((now - previous) / 1000, 0, following ? SNAKE_STEP*SNAKE_SAMPLES : PATH_STEP*PATH_SAMPLES);
     previous = now;
     mood(now);
     const dockHidden = config.dock && state === 'dockWait';
@@ -1003,15 +1072,15 @@
       pathAt = -Infinity; return;
     }
     refreshRoute(now);
-    const n = Math.max(1, Math.ceil(dt / PATH_STEP));
+    const n = Math.max(1, Math.ceil(dt / (following ? SNAKE_STEP/4 : PATH_STEP)));
     for (let i = 1; i <= n; i++) advance(dt / n, now - dt * 1000 * (1 - i / n));
     const key = (still() || state === 'jump') ? WALK[0] : WALK[Math.floor(phase)], direction = Math.abs(dx) < 0.06 ? (face || 1) : dx < 0 ? -1 : 1;
     if (key !== imageName) { cat.setImage_(image(key)); imageName = key; }
     pose(now,direction);
-    if (nativeMotion && now - pathAt >= PATH_REFRESH) drawPath(now);
+    if (nativeMotion && (now - pathAt >= (following ? SNAKE_REFRESH : PATH_REFRESH) ||
+        following && now-snakeAt >= SNAKE_REFRESH && snake.some(e=>e.layer && e.joined!==null))) drawPath(now);
     if (!nativeMotion) cat.setCenter_(center(now));
     drawSleep(now,direction);
-    const following = drivesSnake(config) && !snakeBroken;
     if (following && (snake.length || snakePending.length)) snakeWork(() => moveSnake(now));
     if (((config.shade && !shadeBroken) || following || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
       shadeAt = now;
@@ -1068,7 +1137,7 @@
     points = next;
     if (layout || reattach) {
       if (config.dock) resetDock(Date.now(),true);
-      resetRoute(); dockAt = -Infinity;
+      resetRoute(); patrolArc = null; dockAt = -Infinity;
     }
     if (!started) { started = true; x = points[0]; y = points[2] + (points[3] - points[2]) * 0.33; }
     x = clamp(x, points[0], points[1]); y = clamp(y, points[2], points[3]);
@@ -1117,6 +1186,7 @@
       else if (state === 'perch') until = now;
       return;
     }
+    if (drivesSnake(config) && !snakeBroken) { jumpAt = now; return; }
     const stretch = state === 'stretch';
     stateTo(stretch ? 'stretch' : 'dash', now, stretch ? 420 : 1000);
     jumpAt = now;
