@@ -87,12 +87,12 @@ def icon(photo):
     for y in range(256):
         for x in range(256):
             t = y / 255
-            px[x,y] = (round(190-164*t), round(153-134*t), round(116-101*t))
+            px[x,y] = (round(227-69*t), round(203-81*t), round(177-86*t))
     result = field.resize((N,N), Image.Resampling.BICUBIC).convert('RGBA')
-    ratio = N*1.12/photo.width
+    ratio = N*1.24/photo.width
     picture = photo.resize((round(photo.width*ratio),round(photo.height*ratio)),RESAMPLE).rotate(15, Image.Resampling.BICUBIC, expand=True)
     picture = picture.crop(picture.getbbox())
-    offset = (round(N*.82-picture.width), round(N*.16))
+    offset = (round(N*.90-picture.width), round(N*.07))
     shadow = Image.new('RGBA', (N,N)); a = Image.new('L',(N,N))
     a.paste(picture.getchannel('A'), (offset[0]+round(N*.035),offset[1]+round(N*.045)))
     shadow.putalpha(a.filter(ImageFilter.GaussianBlur(N*.021)).point(lambda v: v*73//100))
