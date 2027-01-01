@@ -1,39 +1,48 @@
 # VityaRepo
 
-Источник твиков для [jinsb](https://github.com/34306/jinsb) на iOS 27.0–27.2.1.
+A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**, maintained by **VityaIG1**. Home of **Tilcayo**, the cat that turns your Home Screen into a playground.
 
-Адрес источника для приложения: `https://vityaig1.github.io/VityaRepo/repo/repo.json`
+[Browse the catalog](https://vityaig1.github.io/VityaRepo/) · [Source manifest](https://vityaig1.github.io/VityaRepo/repo/repo.json) · [Report an issue](https://github.com/VityaIG1/VityaRepo/issues)
 
-## Твики
+## Install with JinSB
 
-| твик | что делает |
-|---|---|
-| Tilcayo | кот на домашнем экране: Patrol, DVD, Wander, скорости движения и анимации, тени у ближайших иконок |
+1. Open **JinSB → Sources**, tap **+**, and add this URL:
 
-Кот для домашнего экрана. Режимы: Patrol (туда-сюда), DVD (отскоки от краёв), Wander (свободная прогулка) и Aisles (маршрут в промежутках между иконками, папками и виджетами). В режиме Dock кот пробегает по доку, делает трюки, меняет маршрут прыжков по видимым иконкам и возвращается спать. Если до иконок не допрыгнуть, остаётся на доке. Тап будит его. При выключенном Dock работают обычные режимы движения; в DVD кот подпрыгивает при попадании в угол.
+   ```text
+   https://vityaig1.github.io/VityaRepo/repo/repo.json
+   ```
 
-Tilcayo включается во вкладке Tweaks. Режим, скорость ходьбы (20–800 pt/s), частота спрайтов (2–24 кадра/с), масштаб (30–350%), тени и новые эффекты настраиваются отдельно. Переключатель Icon parade запускает змейку из иконок: отключи Dock mode, чтобы включить эффект. Док не двигается, а приложения остаются доступны на своих исходных местах. Движение кота сглаживает Core Animation; во время работы твик ничего не скачивает и не меняет окна приложений.
+2. Install **Tilcayo** from the source, then enable it in **Tweaks**.
+3. Tap **Inject** and return to the Home Screen. Open Tilcayo's settings in JinSB to change its behavior.
 
-## Структура
+## Tilcayo 1.0
 
-```
-source/                          исходники источника
-  source.json                    имя, описание и иконка источника
-  tweaks/<Name>/package.json     то, что видно в jinsb, и настройки твика
-  tweaks/<Name>/tweak.js         сам твик
-  tweaks/<Name>/icon.png         необязательная иконка
-repo/                            собранный источник, его и раздаёт GitHub Pages
-  repo.json
-  packages/<id>-<version>.json
-  icons/
-tools/build_repo.py              source/ -> repo/
-tools/make_icons.py              рисует иконки
-```
+![Tilcayo icon](repo/icons/com.vityaig1.tilcayo.png)
 
-## Сборка
+| Play style | What Tilcayo does |
+| --- | --- |
+| **Dock show** | Runs along the Dock, does flips, jumps across different icons, then comes back for a nap. Tap the cat to wake it if tap reactions are enabled. |
+| **Icon parade** | App and folder icons follow the cat in a line. The Dock stays put, and the Home Screen layout is unchanged. |
+| **Solo roaming** | Choose **Patrol** for back-and-forth runs, **DVD** for edge bounces, **Wander** for spontaneous turns, or **Aisles** to weave between icons and widgets. |
 
-```
+**Icon parade requires Dock show to be off and travel speed to be below 700 pt/s.** You can tune travel speed (20–800 pt/s), stride animation (2–24 frames/s), cat size (30–350%), and the reach of shadows around nearby icon corners.
+
+## Updating and troubleshooting
+
+- **An update still says 1.0:** Refresh the source in JinSB. If the installed build doesn't change, remove Tilcayo, install it again from the refreshed source, and tap **Inject**.
+- **The icons don't follow:** Turn off **Dock show**, enable **Icon parade**, and check that **Travel speed** is below 700 pt/s.
+- **Reporting a bug:** Include your iOS and JinSB versions, the Tilcayo settings you used, and the relevant lines from the JinSB log.
+
+## Build and test locally
+
+From the repository root, with Python 3 and Node.js installed:
+
+```sh
 python3 tools/build_repo.py
+node tests/tilcayo.cjs
 ```
 
-`repo.json` собирается по формату jinsb: папка источника с `repo.json` в корне и одним json на твик в `packages/`. То же самое делают `.github/workflows/build.yml` после пуша в `main` — руками собирать нужно только локально, чтобы проверить.
+- `source/tweaks/Tilcayo/` — tweak script, settings manifest, and artwork.
+- `repo/` — generated JinSB source: catalog, packaged tweaks, and icons served by GitHub Pages.
+- `tools/` — build and artwork scripts.
+- `tests/` — local checks for package integrity and tweak behavior.
