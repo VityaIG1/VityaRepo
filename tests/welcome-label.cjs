@@ -14,7 +14,7 @@ const probe=pkg.script.replace('  setupActions();','  Object.assign(probe,{greet
 function simulate({resident=true,stored=new Map(),atria=false,withFirstPage=true,bundle='com.apple.springboard'}={}) {
   const logs=[], calls={}, queue=new Map(), probeApi={}, opened=[], cleanup=[];
   let time=0,hour='12',tz='MSK',seq=0,change,toggle,front=null,locked=false,imgData,pasted=null,imageWritable=true,defaultsWritable=true;
-  let switcherVisible=false, envMode=1, pageIndex=0, folderOpen=false;
+  let switcherVisible=false, envMode=1, pageIndex=0, folderOpen=false, moving=false, coasting=false;
   function native(object={}) {
     object.call=(sel,...a)=>sel==='respondsToSelector:' ? typeof object[a[0].replaceAll(':','_')]==='function' : object[sel.replaceAll(':','_')](...a);
     object.isEqual_=other=>object===other; return object;
@@ -42,8 +42,10 @@ function simulate({resident=true,stored=new Map(),atria=false,withFirstPage=true
   const rootFolderView=Object.assign(view([0,0,390,844]),{
     firstIconListView:()=>withFirstPage ? firstList : null,
     currentPageIndex:()=>pageIndex,
-    firstIconPageIndex:()=>0
+    firstIconPageIndex:()=>0,
+    isScrolling:()=>moving, scrollView:()=>scroll
   });
+  const scroll=native({isDecelerating:()=>coasting});
   root.addSubview_(rootFolderView);
   function controller(v=view()) {
     const c=native({view:()=>v,viewIfLoaded:()=>v,setModalPresentationStyle_:()=>{},setModalInPresentation_:()=>{},
@@ -97,7 +99,7 @@ function simulate({resident=true,stored=new Map(),atria=false,withFirstPage=true
   const find=s=>children().find(e=>e.caption===s||e.desc===s||e.symbol===s);
   return {logs,calls,root,firstList,ctl,advance,click,children,find,queue,probeApi,stored,keys,original,other,page,opened,cleanup,change:()=>change(),toggle:bool=>toggle(bool),get image(){return imgData;},
     night(){hour='3';tz='PST';},front(b){front=b?native({bundleIdentifier:()=>b}):null;},lock(v){locked=v;},paste(v){pasted=v?data('pasted image'):null;},imageWrites(v){imageWritable=v;},defaultsWrites(v){defaultsWritable=v;},
-    switcher(v,m=v?2:1){switcherVisible=v;envMode=m;},setPage(i){pageIndex=i;},folder(v){folderOpen=v;}}
+    switcher(v,m=v?2:1){switcherVisible=v;envMode=m;},setPage(i){pageIndex=i;},folder(v){folderOpen=v;},scrolling(drag,decelerating=false){moving=drag;coasting=decelerating;}}
 }
 
 // Non-SpringBoard process guard
@@ -114,8 +116,8 @@ for(const resident of [true,false]) {
   assert.equal(f.hex('a8c'),'#AA88CC'); assert.equal(f.hex('#zzz'),null);
   assert.equal(f.cycle(9000),0); assert(f.rgb(0)[0]>f.rgb(0)[1]); assert(f.rgb(1/3)[1]>f.rgb(1/3)[0]);
   s.advance(.1);
-  const banner=s.firstList.kids[0];
-  assert(banner,'attached directly to first Home Screen page');
+  const banner=s.root.kids.at(-1);
+  assert(banner && banner.parent===s.root && !s.firstList.kids.length,'outside the animated page; still first-page-only');
   assert.equal(banner.kids[1].str,'Good Noon  ·  iOS 27.0.1'); assert.equal(banner.kids[0].img.name,'original cat');
   assert.equal(banner.kids[1].font.s,26,'larger default font size');
   assert.equal(banner.kids[0].frame()[2],36,'larger default leading image');
@@ -153,10 +155,10 @@ for(const resident of [true,false]) {
   s.front(null); s.advance(.35); assert(!banner.isHidden());
   s.lock(true); s.advance(.35); assert(banner.isHidden());
   s.lock(false); s.advance(.35); s.keys.set('vertical',40); s.keys.set('size',32); s.change();
-  assert.equal(banner.kids[1].font.s,32); assert.equal(banner.frame()[1],48);
+  assert.equal(banner.kids[1].font.s,32); assert.equal(banner.frame()[1],102,'vertical offset preserves the same position in screen coordinates');
   s.toggle(false); assert(banner.isHidden());
   assert.deepEqual(s.logs,[]);
-  const reload=simulate({resident,stored:s.stored}); reload.advance(.1); assert.equal(reload.firstList.kids[0].kids[1].str,'Hello iPhone13,2');
+  const reload=simulate({resident,stored:s.stored}); reload.advance(.1); assert.equal(reload.root.kids.at(-1).kids[1].str,'Hello iPhone13,2');
 }
 
 // Fallback to root when firstIconListView is absent: hides on page 2
@@ -169,11 +171,18 @@ for(const resident of [true,false]) {
   s.setPage(0); s.advance(.3); assert(!banner.isHidden(),'back on first page');
 }
 
-// Atria replacement stays in Atria's page container
+// Atria replacement matches Atria’s position without inheriting its 3D transforms
 for(const resident of [true,false]) {
-  const s=simulate({resident,atria:true}); s.advance(.1); const banner=s.page.kids.at(-1);
-  assert(banner && banner!==s.original,'placed inside Atria page container');
-  assert.equal(banner.frame()[0],16);
+  const s=simulate({resident,atria:true}); s.advance(.1); const banner=s.root.kids.at(-1);
+  assert(banner && banner.parent===s.root && s.page.kids.length===1,'replacement sits outside the animated page');
+  assert.equal(banner.frame()[0],28);
+  const f=banner.frame().slice();
+  s.scrolling(true); s.page.setFrame_([132,48,390,700]); s.advance(.3);
+  assert(banner.isHidden() && s.original.isHidden(),'no greeting flashes or follows the 3D swipe');
+  assert.deepEqual(banner.frame(),f,'do not remeasure against the moving page');
+  s.scrolling(false,true); s.advance(.3); assert(banner.isHidden(),'deceleration is still a transition');
+  s.scrolling(false); s.setPage(1); s.advance(.3); assert(banner.isHidden(),'first page only even with Atria');
+  s.page.setFrame_([12,18,390,700]); s.setPage(0); s.advance(.3); assert(!banner.isHidden() && s.original.isHidden());
   assert(s.original.isHidden()); assert(!s.other.isHidden(),'do not affect the greeting outside the Home Screen tree');
   s.original.setHidden_(false); s.advance(.35); assert(s.original.isHidden(),'Atria redraw does not leave two greetings');
   s.page.setHidden_(true); s.change(); assert(!s.original.isHidden());

@@ -308,6 +308,13 @@
     }
     return null;
   }
+  function pageIsMoving(fv) {
+    if (has(fv,'isScrolling') && fv.isScrolling()) return true;
+    const scroll=has(fv,'scrollView') && fv.scrollView();
+    return !!(scroll && ((has(scroll,'isDragging') && scroll.isDragging()) ||
+      (has(scroll,'isDecelerating') && scroll.isDecelerating()) ||
+      (has(scroll,'isScrollAnimating') && scroll.isScrollAnimating())));
+  }
   function isDockList(v) {
     if (!v) return false;
     if (has(v,'iconLocation')) {
@@ -320,8 +327,7 @@
     }
     return false;
   }
-  function firstPageHost(h, atriaTarget) {
-    const fv = rootFolderView(h);
+  function firstPageHost(h, atriaTarget, fv) {
     if (atriaTarget && atriaTarget.view) {
       const parent = atriaTarget.view.superview();
       if (parent && !same(parent,h.root) && !parent.isHidden() && onPage(parent,h.root)) {
@@ -341,10 +347,6 @@
         if (!best || f[0] < best.x) best = {view:lv, x:f[0]};
       }
       if (best) return {container:best.view, isPage:true, fv};
-    }
-    if (fv && has(fv,'currentPageIndex')) {
-      const firstIdx = has(fv,'firstIconPageIndex') ? Number(fv.firstIconPageIndex()) : 0;
-      if (Number(fv.currentPageIndex()) !== firstIdx) return null;
     }
     return {container:h.root, isPage:false, fv};
   }
@@ -411,19 +413,28 @@
     whenGone(target,'setHidden:',0); watchedOriginal=target;
     if (!target.isHidden()) target.setHidden_(true);
   }
-  function hide() {
+  function hide(keepAtria=false) {
     if (banner && !banner.isHidden()) banner.setHidden_(true);
-    restoreOriginal(); clockState();
+    if (!keepAtria) restoreOriginal();
+    clockState();
   }
   function update() {
     const h=enabled && home();
     if (!h) { hide(); return; }
     const rootW=Number(h.root.bounds()[2]);
     if (!Number.isFinite(rootW) || rootW<105) { hide(); return; }
+    const fv=rootFolderView(h);
+    const keepAtria=()=>!!(replaced && onPage(replaced.view,h.root));
+    if (pageIsMoving(fv)) { hide(keepAtria()); return; }
+    const pageIdx=has(fv,'currentPageIndex') ? Number(fv.currentPageIndex()) : NaN;
+    const firstIdx=has(fv,'firstIconPageIndex') ? Number(fv.firstIconPageIndex()) : 0;
+    const indexed=Number.isFinite(pageIdx) && Number.isFinite(firstIdx);
+    if (indexed && pageIdx!==firstIdx) { hide(keepAtria()); return; }
     const target=originalAt(h.root,rootW);
-    const page=firstPageHost(h,target);
-    if (!page) { hide(); return; }
-    createBanner(page.container);
+    const page=firstPageHost(h,target,fv);
+    // Keep the label outside the page that transition effects twist or resize.
+    // Without a verified page index, leave it in the page rather than leaking onto other pages.
+    createBanner(indexed ? h.root : page.container);
     const textSize = numPref('size', 26, 16, 40);
     const imgSize = numPref('iconSize', 36, 20, 56);
     const weightName = strPref('weight', 'Bold');
@@ -446,7 +457,8 @@
     if (key!==renderedKey || minute!==renderedAt) { displayedText=resolved(key); renderedKey=key; renderedAt=minute; }
     if (lastText!==displayedText) { title.setText_(displayedText); banner.setAccessibilityLabel_(actions ? 'Edit WelcomeLabel: '+displayedText : displayedText); lastText=displayedText; }
 
-    const cw=Number(page.container.bounds()[2]) || rootW;
+    const outside=!same(host,page.container);
+    const cw=Number(host.bounds()[2]) || rootW;
     const height=Math.max(imgSize + 10, Math.round(textSize * 1.48));
     const inset=h.root.safeAreaInsets(), safeTop=Number(inset[0]) || 0;
     const gap = 10, pad = 4;
@@ -460,9 +472,8 @@
 
     let x, y;
     if (target) {
-      const rel = same(target.view.superview(), page.container) && has(target.view,'frame')
-        ? target.view.frame()
-        : has(target.view,'convertRect:toView:') ? target.view.convertRect_toView_(target.view.bounds(), page.container) : target.f;
+      const rel = outside ? target.f : same(target.view.superview(),host) && has(target.view,'frame')
+        ? target.view.frame() : target.view.convertRect_toView_(target.view.bounds(),host);
       const baseX = align === 'Center' ? (cw - width)/2 : align === 'Right' ? cw - width - 16 : rel[0];
       x = clamp(baseX + hOff, 4, Math.max(4, cw - width - 4));
       y = rel[1] + (rel[3] - height)/2 + vOff;
@@ -472,7 +483,7 @@
         const conv = page.container.convertRect_toView_([0,0,1,1], h.root);
         if (Array.isArray(conv) && Number.isFinite(conv[1])) originInRootY = conv[1];
       }
-      const baseY = page.isPage ? Math.max(8, (safeTop + 14) - originInRootY) : safeTop + 26;
+      const baseY = page.isPage ? Math.max(8, (safeTop + 14) - originInRootY) + (outside ? originInRootY : 0) : safeTop + 26;
       const baseX = align === 'Center' ? (cw - width)/2 : align === 'Right' ? cw - width - 16 : 16;
       x = clamp(baseX + hOff, 4, Math.max(4, cw - width - 4));
       y = baseY + vOff;
@@ -481,11 +492,10 @@
     const frame=[x,y,width,height];
     const badgeFrame=[pad, (height - imgSize)/2, imgSize, imgSize];
     const titleFrame=[pad + imgSize + gap, 0, Math.max(20, width - imgSize - gap - pad*2), height];
-    if (!banner.frame().every((v,i)=>Math.abs(v-frame[i])<.5) || !badge.frame().every((v,i)=>Math.abs(v-badgeFrame[i])<.5)) {
-      banner.setFrame_(frame);
-      badge.setFrame_(badgeFrame);
-      title.setFrame_(titleFrame);
-    }
+    const fits=(v,f)=>v.frame().every((n,i)=>Math.abs(n-f[i])<.5);
+    if (!fits(banner,frame)) banner.setFrame_(frame);
+    if (!fits(badge,badgeFrame)) badge.setFrame_(badgeFrame);
+    if (!fits(title,titleFrame)) title.setFrame_(titleFrame);
     replaceOriginal(target && target.view);
     if (banner.isHidden()) banner.setHidden_(false);
     if (!loadStyle().rainbow) {

@@ -10,7 +10,7 @@
    "description": "Pick up a playful Home Screen cat, watch it flip and nap on the Dock, or let apps and folders parade behind it.",
    "section": "Home Screen",
    "file": "packages/com.vityaig1.tilcayo-1.0.json",
-   "sha256": "207ffb8357cad7d9e1f9d072cc1c679d4b557e350a70e88c693f13088941743e",
+   "sha256": "75b7168baf18c79bd833a2b499d810d44a5a8b7168a7daf231ff3b2019d07a72",
    "icon": "icons/com.vityaig1.tilcayo.png"
   },
   {
@@ -21,7 +21,7 @@
    "description": "Large customizable Home Screen label for your first page only, with a custom leading image, smart time-of-day tokens, solid or smooth RGB colors, and an on-screen editor.",
    "section": "Home Screen",
    "file": "packages/com.vityaig1.welcomelabel-1.0.json",
-   "sha256": "a060e7753706e7ee07f5bf19c9d0f7f4841b122081310641f751b7c3cc6c7b30",
+   "sha256": "f030c700a391dbd9b68c3d41f83034a30a2baf8badd4afff4ea3f04bbb1e4428",
    "icon": "icons/com.vityaig1.welcomelabel.png"
   }
  ],

@@ -13,6 +13,7 @@
   let enabled = true, inApp = false, overlay, cat, host, area, points, animation, probeTimer, previous, started;
   let entries = [], images = Object.create(null), config, lastError = '', ready = false, face = 0, imageName = '', iconScanned = null;
   let failures = 0, shadeBroken = false, scan = null, size = 0, homeRetry = 0;
+  let pager = null, pagerAt = -Infinity, pagerCheckAt = -Infinity, pageMoving = false;
   let layer, keyframeClass, valueClass, nativeMotion = false, pathAt = -Infinity, shadeAt = -Infinity;
   let x = 0, y = 0, dx = 1, dy = 0, turnAt = 0, lane = 0, phase = 0, seed = 0x544c4359;
 
@@ -107,7 +108,29 @@
     if (entries.length || scan || perches.length || snake.length || snakePending.length) clearIcons();
     if (bedView) hideSleep();
     touch = grabbed = null; dragTilt = turnLean = 0; dropAt = -Infinity; dockAt = -Infinity;
+    pager = null; pagerAt = pagerCheckAt = -Infinity; pageMoving = false;
     if (config && config.dock) resetDock(Date.now(), true);
+  }
+  function locatePager(root, controller) {
+    const c=cls('SBIconController');
+    const ic=(has(c,'sharedInstanceIfExists') && c.sharedInstanceIfExists()) || (has(c,'sharedInstance') && c.sharedInstance());
+    const belongs=v=>{
+      for (let depth=0; v && depth<32; depth++, v=has(v,'superview') && v.superview()) if (same(v,root)) return true;
+      return false;
+    };
+    for (const x of [controller,has(controller,'iconManager') && controller.iconManager(),ic,has(ic,'iconManager') && ic.iconManager()]) {
+      const folder=has(x,'rootFolderController') && x.rootFolderController();
+      const v=has(folder,'rootFolderView') && folder.rootFolderView();
+      if (v && belongs(v)) return v;
+    }
+    if (typeof views==='function' && cls('SBRootFolderView')) {
+      const list=views('SBRootFolderView');
+      if (Array.isArray(list)) return list.slice(0,10).find(belongs) || null;
+      if (has(list,'count') && has(list,'objectAtIndex:')) {
+        for (let i=0,n=Math.min(10,Number(list.count()));i<n;i++) { const v=list.objectAtIndex_(i); if (belongs(v)) return v; }
+      }
+    }
+    return null;
   }
   function home() {
     const a = app();
@@ -124,7 +147,13 @@
     const shell = has(scene, 'homeScreenController') && scene.homeScreenController();
     const controller = has(shell, 'homeScreenViewController') && shell.homeScreenViewController();
     const root = has(controller, 'viewIfLoaded') && controller.viewIfLoaded();
-    return root && !root.isHidden() && root.window() ? root : null;
+    if (!root || root.isHidden() || !root.window()) return null;
+    const now=Date.now();
+    if (!same(root,host) || now-pagerAt >= 1400) {
+      pagerAt=now;
+      try { pager=locatePager(root,controller); } catch (_) { pager=null; }
+    }
+    return root;
   }
   function install(root) {
     if (!overlay) {
@@ -1075,8 +1104,37 @@
       log('Tilcayo: Core Animation unavailable; using timer:', String(error));
     }
   }
+  function suspendPageEffects(now) {
+    if (now-pagerCheckAt < 48) return pageMoving;
+    pagerCheckAt=now;
+    let moving=false;
+    if (pager) try {
+      moving=has(pager,'isScrolling') && pager.isScrolling();
+      const scroll=!moving && has(pager,'scrollView') && pager.scrollView();
+      if (scroll) moving=(has(scroll,'isDragging') && scroll.isDragging()) ||
+        (has(scroll,'isDecelerating') && scroll.isDecelerating()) ||
+        (has(scroll,'isScrollAnimating') && scroll.isScrollAnimating());
+    } catch (_) { moving=false; }
+    if (moving !== pageMoving) {
+      pageMoving=moving;
+      if (moving) shadeWork(clearIcons);
+      else shadeAt = -Infinity;
+    }
+    return pageMoving;
+  }
   function step(now) {
     if (!points || !enabled || inApp) return;
+    const scrolling = suspendPageEffects(now);
+    if (scrolling && config.dock && !grabbed) {
+      previous=now;
+      if (!overlay.isHidden()) {
+        overlay.setHidden_(true);
+        if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
+        if (sleepPaint) hideSleep();
+        resetDock(now,true);
+      }
+      return;
+    }
     // A slow bridge call does not change walking speed; subdivide to keep turns stable.
     const following = drivesSnake(config) && !snakeBroken;
     const dt = clamp((now - previous) / 1000, 0, following ? SNAKE_STEP*SNAKE_SAMPLES : PATH_STEP*PATH_SAMPLES);
@@ -1105,8 +1163,8 @@
         following && now-snakeAt >= SNAKE_REFRESH && snake.some(e=>e.layer && e.joined!==null))) drawPath(now);
     if (!nativeMotion || grabbed) cat.setCenter_(center(now));
     drawSleep(now,direction);
-    if (following && (snake.length || snakePending.length)) snakeWork(() => moveSnake(now));
-    if (((config.shade && !shadeBroken) || following || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
+    if (!scrolling && following && (snake.length || snakePending.length)) snakeWork(() => moveSnake(now));
+    if (!scrolling && ((config.shade && !shadeBroken) || following || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
       shadeAt = now;
       shadeWork(() => cacheIcons(now));
       if (config.shade && !shadeBroken) shadeWork(() => {

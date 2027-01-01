@@ -69,7 +69,11 @@ function testCat(mode, compositor = false, effects = false) {
   const widget=v('widget'); widget.setBounds_([0,0,130,100]); widget.pos=[125,180,130,100];
   const dock=v('dock'), dockClass=native(); dock.setBounds_([0,0,360,80]); dock.pos=[15,749,360,80];
   dock.isKindOfClass_=type=>type===dockClass;
-  const ctl=native({viewIfLoaded:()=>root}), shell=native({homeScreenViewController:()=>ctl}), scene=native({homeScreenController:()=>shell}), mgr=native({embeddedDisplayWindowScene:()=>scene});
+  let movingPage=false, coastingPage=false;
+  const scroll=native({isDecelerating:()=>coastingPage});
+  const rootFolderView=Object.assign(v('rootFolder'),{isScrolling:()=>movingPage,scrollView:()=>scroll,superview:()=>root});
+  const rootFolder=native({rootFolderView:()=>rootFolderView});
+  const ctl=native({viewIfLoaded:()=>root,rootFolderController:()=>rootFolder}), shell=native({homeScreenViewController:()=>ctl}), scene=native({homeScreenController:()=>shell}), mgr=native({embeddedDisplayWindowScene:()=>scene});
   const app=native({ windowSceneManager:()=>mgr, accessibilityFrontMostApplication:()=>front?native({bundleIdentifier:()=> 'test.app'}):null });
   const lock=native({isUILocked:()=>locked});
   const opened=[];
@@ -292,6 +296,15 @@ function testCat(mode, compositor = false, effects = false) {
       assert(chain.every(c=>!c.superview()&&!c.followerCurve()),'remove all native animations on disable');
     }
     prefs.followIcons=true; prefs.moods=true; prefs.mode='Patrol'; j.change();
+    j.advance(1.4); assert(copies.some(c=>c.superview()),'parade active before swipe');
+    movingPage=true; j.advance(.15);
+    assert(copies.every(c=>!c.superview()),'no clones interfere with page flip');
+    const swipeScans=iconScans, stillRoaming=Array.from(physics.xy());
+    movingPage=false; coastingPage=true; j.advance(.4);
+    assert.equal(iconScans,swipeScans,'no icon scan while page decelerates');
+    assert.notDeepEqual(Array.from(physics.xy()),stillRoaming,'cat keeps moving independently');
+    coastingPage=false; j.advance(1.4);
+    assert(copies.some(c=>c.superview()) && iconScans>swipeScans,'parade reattaches after paging settles');
     for (let i=0;i<36;i++) {
       const before=Array.from(physics.xy()); j.advance(.2);
       assert.equal(physics.state(),'walk','no idle or dash transition during following');
