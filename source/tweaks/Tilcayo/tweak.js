@@ -58,11 +58,15 @@
       shade: flag('shade'), moods: flag('moods'), dock: flag('dock'), tap: flag('tap'), drag: flag('drag'), corner: flag('corner')
     };
   }
-  // Applies changed settings without restarting the cats.
-  function applySettings() {
-    const next = readSettings(), old = config;
+  const SETTING_KEYS = ['mode', 'speed', 'gait', 'scale', 'radius', 'count', 'shade', 'moods', 'dock', 'tap', 'drag', 'corner'];
+  // Applies changed settings without restarting the cats. Returns true when something changed.
+  function applySettings(next) {
+    next = next || readSettings();
+    const old = config;
+    if (old && SETTING_KEYS.every(k => old[k] === next[k])) return false;
     config = next;
-    if (!old) return;
+    scanAt = -Infinity;
+    if (!old) return true;
     if (old.shade !== next.shade) { clearShades(); shadeBroken = false; }
     if (old.drag && !next.drag) for (const c of cats) if (c.state === 'grab') drop(c, false);
     if (old.mode !== next.mode || old.speed !== next.speed || old.dock !== next.dock) {
@@ -74,7 +78,17 @@
       }
       dockAt = -Infinity;
     }
-    scanAt = -Infinity;
+    // Leaving Dock mode while the Dock kept the overlay frozen: show it again at once.
+    if (old.dock && !next.dock && running && overlay && frozenAt !== null) resume();
+    return true;
+  }
+  let prefAt = -Infinity;
+  // Settings can change while the tweak lives in SpringBoard: read them again now and then.
+  function refreshSettings() {
+    const t = Date.now();
+    if (t - prefAt < 250) return false;
+    prefAt = t;
+    return applySettings();
   }
 
   // ---------- views ----------
@@ -568,6 +582,7 @@
 
   // ---------- main loop ----------
   function tick() {
+    refreshSettings();
     checkPages();
     if (config.dock) {
       if (!findDock()) { if (frozenAt === null) { freeze(); overlay.setHidden_(true); clearShades(); } return; }
@@ -667,7 +682,7 @@
   }
   function probe() {
     if (!enabled || failures >= 5) return false;
-    if (!config) config = readSettings();
+    applySettings();
     const found = home();
     if (!found) { pause(); return false; }
     const { root, controller } = found;
@@ -759,10 +774,28 @@
   function openRepo() {
     const url = cls('NSURL').URLWithString_(REPO);
     if (!url) return;
-    const workspace = read(klass('LSApplicationWorkspace'), 'defaultWorkspace');
-    if (has(workspace, 'openURL:') && workspace.openURL_(url)) return;
-    const app = cls('UIApplication').sharedApplication();
-    if (has(app, 'applicationOpenURL:')) app.applicationOpenURL_(url);
+    // Ask asynchronously: the call returns at once, so the Home Screen never waits for Safari.
+    try {
+      const app = cls('UIApplication').sharedApplication();
+      if (app && has(app, 'openURL:options:completionHandler:')) {
+        const options = read(cls('NSDictionary'), 'dictionary') || {};
+        app.openURL_options_completionHandler_(url, options, null);
+        // Some builds ignore this request from SpringBoard: fall back if the Home Screen is still in front.
+        after(1.0, () => guarded(() => { if (enabled && home()) slowOpen(url); }));
+        return;
+      }
+    } catch (_) {}
+    slowOpen(url);
+  }
+  function slowOpen(url) {
+    try {
+      const workspace = read(klass('LSApplicationWorkspace'), 'defaultWorkspace');
+      if (has(workspace, 'openURL:') && workspace.openURL_(url)) return;
+    } catch (_) {}
+    try {
+      const app = cls('UIApplication').sharedApplication();
+      if (has(app, 'applicationOpenURL:')) app.applicationOpenURL_(url);
+    } catch (_) {}
   }
 
   // ---------- touches ----------
@@ -792,7 +825,7 @@
         if (inside) { menu.pressed = true; menu.view.setAlpha_(0.7); return true; }
         closeMenu();
       } else if (menu.pressed) {
-        if (phase === 3) { closeMenu(); if (inside) openRepo(); }
+        if (phase === 3) { closeMenu(); if (inside) after(0.02, () => guarded(openRepo)); }
         else if (phase === 4) closeMenu();
         return true;
       }
