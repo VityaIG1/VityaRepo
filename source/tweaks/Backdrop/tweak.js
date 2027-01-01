@@ -149,10 +149,8 @@
   function home() {
     if (inApp()) return appHost();
     const app = klass('UIApplication').sharedApplication();
-    if (has(app, 'accessibilityFrontMostApplication')) {
-      const front = app.accessibilityFrontMostApplication();
-      if (front && (!has(front, 'bundleIdentifier') || String(front.bundleIdentifier()) !== 'com.apple.springboard')) return null;
-    }
+    const fb = frontBundle();
+    if (fb && fb !== 'com.apple.springboard') return null;
     const lock = read(klass('SBLockScreenManager'), 'sharedInstance');
     if (read(lock, 'isUILocked')) return null;
     const scene = read(read(app, 'windowSceneManager'), 'embeddedDisplayWindowScene');
@@ -483,15 +481,22 @@
 
   // ---------- window ----------
   // Is SpringBoard the app in front? In a third-party app the edge swipe belongs to iOS itself.
-  function springboardFront() {
-    if (inApp()) return true;
+  // Asked for once per run: if the system does not answer, SpringBoard is taken as the app in front.
+  let frontQuery = true;
+  function frontBundle() {
+    if (!frontQuery) return '';
     try {
       const app = klass('UIApplication').sharedApplication();
-      if (!has(app, 'accessibilityFrontMostApplication')) return true;
+      if (!app || !has(app, 'accessibilityFrontMostApplication')) { frontQuery = false; return ''; }
       const front = app.accessibilityFrontMostApplication();
-      if (!front || !has(front, 'bundleIdentifier')) return true;
-      return String(front.bundleIdentifier()) === 'com.apple.springboard';
-    } catch (_) { return true; }
+      if (!front || !has(front, 'bundleIdentifier')) { frontQuery = false; return ''; }
+      return String(front.bundleIdentifier() || '');
+    } catch (_) { frontQuery = false; return ''; }
+  }
+  function springboardFront() {
+    if (inApp()) return true;
+    const fb = frontBundle();
+    return !fb || fb === 'com.apple.springboard';
   }
   function currentScene() {
     if (inApp()) { const h = appHost(); return h && h.scene; }
@@ -501,6 +506,7 @@
   }
   function probe() {
     config = settings();
+    if (!hookedShortcuts && hookTries < 120) hookShortcuts();
     if (!switched || !config.enabled) { hideAll(); return; }
     if (panel) { hideWin(); return; }
     const scene = currentScene();
@@ -887,7 +893,7 @@
 
   // ---------- Apply Backdrop from the Home Screen ----------
   const SHORTCUT = 'com.vityaig1.backdrop.apply';
-  let hookedShortcuts = false;
+  let hookedShortcuts = false, hookLogged = false, hookTries = 0;
 
   function typeOf(item) { try { return item && has(item, 'type') ? String(item.type() || '') : ''; } catch (_) { return ''; } }
   function shortcutItem() {
@@ -956,31 +962,41 @@
   function hookShortcuts() {
     if (hookedShortcuts || inApp()) return;
     const P = 'SBHIconViewApplicationShortcutsContextMenuProvider';
-    let done = false;
-    if (klass(P)) {
+    const have = !!klass(P);
+    let done = 0; const failed = [];
+    const tryHook = (clsName, sel, fn) => {
       try {
-        hook(P, 'effectiveApplicationShortcutItemsForIconView:', (self, orig, iconView) => {
-          const base = orig(iconView);
-          try { return withApply(base, iconView); } catch (error) { note(error); return base; }
-        });
-        done = true;
-      } catch (error) { note(error); }
-      try {
-        hook(P, 'shouldActivateApplicationShortcutItem:atIndex:forIconView:', (self, orig, item, index, iconView) => {
-          try { if (activateApply(item, iconView)) return false; } catch (error) { note(error); }
-          return orig(item, index, iconView);
-        });
-      } catch (error) { note(error); }
-    }
-    try {
-      hook('SBIconView', 'applicationShortcutItems', (self, orig) => {
-        const base = orig();
-        try { return withApply(base, self); } catch (error) { note(error); return base; }
+        if (hook(clsName, sel, fn)) { done++; return true; }
+        failed.push(sel);
+      } catch (error) { note(error); failed.push(sel); }
+      return false;
+    };
+    if (have) {
+      tryHook(P, 'effectiveApplicationShortcutItemsForIconView:', (self, orig, iconView) => {
+        const base = orig(iconView);
+        try { return withApply(base, iconView); } catch (error) { note(error); return base; }
       });
-      done = true;
-    } catch (_) {}
-    hookedShortcuts = done;
-    if (done) log('Backdrop: Apply Backdrop is in the app menu');
+      tryHook(P, 'shouldActivateApplicationShortcutItem:atIndex:forIconView:', (self, orig, item, index, iconView) => {
+        try { if (activateApply(item, iconView)) return false; } catch (error) { note(error); }
+        return orig(item, index, iconView);
+      });
+      tryHook('+' + P, 'activateShortcut:withBundleIdentifier:forIconView:', (self, orig, item, bundleID, iconView) => {
+        try { if (activateApply(item, iconView)) return; } catch (error) { note(error); }
+        return orig(item, bundleID, iconView);
+      });
+    }
+    tryHook('SBIconView', 'applicationShortcutItems', (self, orig) => {
+      const base = orig();
+      try { return withApply(base, self); } catch (error) { note(error); return base; }
+    });
+    hookTries++;
+    if (done) {
+      hookedShortcuts = true;
+      log('Backdrop: Apply Backdrop is in the app menu (' + done + ')');
+    } else if (!hookLogged) {
+      hookLogged = true;
+      log('Backdrop: menu hook did not install, provider ' + (have ? 'found' : 'missing') + (failed.length ? ': ' + failed.join(', ') : ''));
+    }
   }
   function para(parent, str, frame, size, color) {
     const l = klass('UILabel').alloc().initWithFrame_(frame);
