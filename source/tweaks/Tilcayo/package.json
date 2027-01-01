@@ -1,16 +1,94 @@
 {
   "id": "com.vityaig1.tilcayo",
   "name": "Tilcayo",
-  "version": "1.1",
+  "version": "1.2",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "A tiny cat roams your Home Screen and shades nearby icon corners.",
+  "description": "A desktop cat with icon-safe routes, dock naps and fading paw prints.",
   "prefs": [
-    { "key": "mode", "title": "Movement", "kind": "choice", "options": ["Patrol", "DVD", "Wander"], "default": "Patrol" },
-    { "key": "speed", "title": "Movement speed (pt/s)", "kind": "slider", "min": 20, "max": 800, "step": 5, "default": 80 },
-    { "key": "gait", "title": "Animation speed (frames/s)", "kind": "slider", "min": 2, "max": 24, "step": 1, "default": 8 },
-    { "key": "scale", "title": "Scale (%)", "kind": "slider", "min": 30, "max": 350, "step": 5, "default": 100 },
-    { "key": "shade", "title": "Shade nearby icon corners", "kind": "switch", "default": true },
-    { "key": "radius", "title": "Shade radius (pt)", "kind": "slider", "min": 45, "max": 240, "step": 5, "default": 100 }
+    {
+      "key": "mode",
+      "title": "Movement",
+      "kind": "choice",
+      "options": [
+        "Patrol",
+        "DVD",
+        "Wander",
+        "Aisles"
+      ],
+      "default": "Patrol"
+    },
+    {
+      "key": "speed",
+      "title": "Movement speed (pt/s)",
+      "kind": "slider",
+      "min": 20,
+      "max": 800,
+      "step": 5,
+      "default": 80
+    },
+    {
+      "key": "gait",
+      "title": "Animation speed (frames/s)",
+      "kind": "slider",
+      "min": 2,
+      "max": 24,
+      "step": 1,
+      "default": 8
+    },
+    {
+      "key": "scale",
+      "title": "Scale (%)",
+      "kind": "slider",
+      "min": 30,
+      "max": 350,
+      "step": 5,
+      "default": 100
+    },
+    {
+      "key": "shade",
+      "title": "Shade nearby icon corners",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "radius",
+      "title": "Shade radius (pt)",
+      "kind": "slider",
+      "min": 45,
+      "max": 240,
+      "step": 5,
+      "default": 100
+    },
+    {
+      "key": "moods",
+      "title": "Idle, stretch and sprint",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "dock",
+      "title": "Nap on the Dock",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "paws",
+      "title": "Show paw prints",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "tap",
+      "title": "React to taps",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "corner",
+      "title": "DVD corner surprise",
+      "kind": "switch",
+      "default": true
+    }
   ]
 }

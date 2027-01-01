@@ -3,7 +3,7 @@ name: build source
 on:
   push:
     branches: [main]
-    paths: ['source/**', 'tools/build_repo.py']
+    paths: ['source/**', 'tools/build_repo.py', 'tests/**', '.github/workflows/build.yml']
   workflow_dispatch:
 
 jobs:
@@ -14,6 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: python3 tools/build_repo.py
+      - run: node tests/tilcayo.cjs
       - run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

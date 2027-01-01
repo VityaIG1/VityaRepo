@@ -1,0 +1,133 @@
+const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), crypto = require('node:crypto');
+const entries = JSON.parse(fs.readFileSync('repo/repo.json')).packages;
+assert.deepEqual(entries.filter(p => p.id === 'com.vityaig1.tilcayo').map(p => [p.name,p.version]), [['Tilcayo','1.2']]);
+const packages = entries.map(e => { const b = fs.readFileSync('repo/'+e.file); assert.equal(crypto.createHash('sha256').update(b).digest('hex'), e.sha256); const p = JSON.parse(b); new vm.Script(p.script); return p; }).filter(p => p.id === 'com.vityaig1.tilcayo');
+function env(prefs, classes, opts = {}) {
+  let now = 0, timer = 0, onPrefs, onSwitch;
+  const queue = new Map(), calls = {}, lines = [], schedule = (s,f,repeat) => {
+    const id = ++timer; queue.set(id, { at: now+s*1000, period: repeat ? s*1000 : 0, f }); return () => queue.delete(id);
+  };
+  return { calls, lines, queue, clock: () => now, change: () => onPrefs(), toggle: v => onSwitch(v),
+    advance(seconds) {
+      const until = now+seconds*1000;
+      for (let i = 0; i < 20000; i++) {
+        const next = [...queue.entries()].sort((a,b) => a[1].at-b[1].at)[0];
+        if (!next || next[1].at > until) { now = until; return; }
+        const [id,t] = next; now = t.at; if (t.period) t.at += t.period; else queue.delete(id); t.f();
+      }
+      throw Error('unbounded timer');
+    },
+    run: script => vm.runInNewContext(script, { test: opts.test, Array, Date: { now: () => now }, cls: k => classes[k] || null, views: opts.views || (()=>[]), whenGone: () => {},
+      hook: (k,m,f) => { calls[m] = f; return true; }, pref: k => prefs[k], log: (...l) => lines.push(l.join(' ')),
+      every: (s,f) => schedule(s,f,true), after: (s,f) => schedule(s,f,false), onPrefs: f => onPrefs = f, onSwitch: f => onSwitch = f }) };
+}
+const nextID = (() => { let i = 0; return () => ++i; })();
+function native(fields = {}) {
+  const id=nextID();
+  return Object.assign({hash:()=>id, isEqual_:other=>this===other, call(sel,...args) {
+    const name = sel.replace(/:/g,'_');
+    if (sel === 'respondsToSelector:') return typeof this[args[0].replace(/:/g,'_')] === 'function';
+    return this[name](...args);
+  }}, fields, {isEqual_: other => !!other && typeof other.hash === 'function' && other.hash() === id});
+}
+function testCat(mode, compositor = false, effects = false) {
+  const prefs={mode,speed:240,gait:10,shade:true,radius:115,moods:effects,paws:effects};
+  const win=native(), points=[], drawn=[], appModel=native({isApplicationIcon:()=>true});
+  let front=false, locked=false, curveAt=0, liveCurve=null;
+  const curves=[], removed=[], physics={};
+  function curveFor(key) { return { key, setValues_(p){this.p=Array.from(p, v=>Array.from(v));}, setCalculationMode_(v){this.format=v;}, setDuration_(v){this.duration=v;}, setRemovedOnCompletion_(v){this.removes=v;}, setFillMode_(v){this.fill=v;} }; }
+  const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ const t=Math.min(7, (j.clock()-curveAt)/60), a=Math.floor(t), b=Math.min(a+1, 7); return liveCurve ? liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)) : points.at(-1); }})});
+  function v(name) {
+    let children=[], parent=null, size=[0,0,0,0], hidden=false, alpha=1, tag=0;
+    const obj=native({ name, setFrame_:r=>{size=r;}, setBounds_:r=>{size=r;}, bounds:()=>size, window:()=>win, superview:()=>parent,
+      addSubview_:o=>{children.push(o); o.parent_(obj);}, insertSubview_belowSubview_:(a,b)=>{children.splice(children.indexOf(b),0,a);a.parent_(obj);}, parent_:p=>{parent=p;}, removeFromSuperview:()=>{if(parent) parent.remove_(obj); parent=null;}, remove_:v=>{children=children.filter(o=>o!==v);},
+      setHidden_:v=>{hidden=v;}, isHidden:()=>hidden, safeAreaInsets:()=>[20,0,24,0], setTag_:v=>{tag=v;}, tag:()=>tag, viewWithTag_:t=>children.find(o=>o.tag()===t),
+      setUserInteractionEnabled_:v=>{assert.equal(v,false);}, setAccessibilityElementsHidden_:()=>{}, setAutoresizingMask_:()=>{}, setClipsToBounds_:()=>{}, setContentMode_:()=>{},
+      setTransform_:()=>{}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{points.push([...p]);}, setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
+      convertRect_fromView_:(b,under)=>under.pos, children:()=>children });
+    return obj;
+  }
+  const root=v('root'); root.setBounds_([0,0,390,844]);
+  const mkIcon = (x,y) => { const under=v('under'); under.setBounds_([0,0,54,54]); under.pos=[x,y,54,54]; return { under, icon:native({isHidden:()=>false,window:()=>win,icon:()=>appModel,_iconImageView:()=>under}) }; };
+  const near=mkIcon(25,260), far=mkIcon(310,780);
+  const widget=v('widget'); widget.setBounds_([0,0,130,100]); widget.pos=[125,180,130,100];
+  const dock=v('dock'); dock.setBounds_([0,0,360,80]); dock.pos=[15,749,360,80];
+  const ctl=native({viewIfLoaded:()=>root}), shell=native({homeScreenViewController:()=>ctl}), scene=native({homeScreenController:()=>shell}), mgr=native({embeddedDisplayWindowScene:()=>scene});
+  const app=native({ windowSceneManager:()=>mgr, accessibilityFrontMostApplication:()=>front?native({bundleIdentifier:()=> 'test.app'}):null });
+  const lock=native({isUILocked:()=>locked});
+  const j=env(prefs, {UIApplication:{sharedApplication:()=>app}, SBLockScreenManager:native({sharedInstance:()=>lock}),
+    UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})}, UIImageView:{alloc:()=>({initWithImage_:()=>v(root.children().length ? 'image' : 'cat')})},
+    CAKeyframeAnimation: compositor ? native({animationWithKeyPath_:curveFor}) : null, NSValue: compositor ? native({valueWithCGPoint_:p=>p}) : null,
+    NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>k==='SBIconView'?[near.icon,far.icon,widget]:k==='SBDockView'?[dock]:[]});
+  const apis = `Object.assign(test, {
+    planPath, intersects, state:()=>state, xy:()=>[x,y], paws:()=>footprints,
+    moveTo:(a,b,c,d)=>{x=a;y=b;dx=c;dy=d;}, color:()=>trailColorUntil,
+    placeAtDock:()=>{ stateTo('toDock',Date.now(),6500); dockPosition(Date.now()); x = dock[0]; y = dock[1]; },
+    dock:()=>dockPosition(Date.now()), step, Mood:mood, triggerMood:(t)=>{nextMood=t; seed=0;} });`;
+  j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
+  if (effects) {
+    j.advance(.5);
+    assert(physics.paws().some(p=>p.end>0 && !p.view.isHidden()), 'paw marks');
+    const b = [0,200,0,200], boxes = [[65,40,70,120]];
+    const path = physics.planPath([15,100],[185,100],b,boxes,6);
+    assert.deepEqual(Array.from(path.at(-1)),[185,100]);
+    assert(path.some(p=>p[1]<=34 || p[1]>=166),'widget detour');
+    assert(path.every((p,i)=>!physics.intersects(i===0?[15,100]:path[i-1],p,[59,34,141,166])));
+    assert(physics.planPath([100,100],[185,100],b,boxes,6).length, 'escape an icon on a mode change');
+    assert(Array.isArray(physics.dock()));
+    physics.triggerMood(j.clock()); physics.Mood(j.clock()); assert.equal(physics.state(),'toDock');
+    physics.placeAtDock(); j.advance(.15); assert.equal(physics.state(),'sleep');
+    const pos=physics.xy(), fingers = {count:()=>1, anyObject:()=>({ phase:()=>phase, locationInView_:()=>[pos[0],pos[1]+5] })};
+    let phase = 0, calls=0; const event = {type:()=>0, allTouches:()=>fingers};
+    j.calls['sendEvent:'](win,()=>{calls++;},event);
+    phase=3; j.calls['sendEvent:'](win,()=>{calls++;},event);
+    assert.equal(calls,2,'passes taps to UIKit'); assert.equal(physics.state(),'stretch','tap wakes the cat');
+    j.advance(.45); assert.equal(physics.state(),'dash');
+    prefs.mode='DVD'; prefs.speed=20; j.change(); j.advance(.2);
+    physics.moveTo(357.85,811.85,1,1); j.advance(.025);
+    assert(physics.color()>j.clock(),'DVD corner hit');
+    prefs.paws=false; j.change(); assert(physics.paws().every(p=>p.view.isHidden()));
+    prefs.paws=true; prefs.mode='Aisles'; prefs.moods=false; prefs.shade=false; j.change();
+    physics.moveTo(100,230,1,0); j.advance(4);
+    assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
+    j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
+    return;
+  }
+  j.advance(.45); assert(points.length); assert(j.lines.some(l=>l.includes('overlay ready')));
+  if (mode==='Patrol') { assert(near.under.children().some(o=>o.alpha()>0)); assert.equal(far.under.children().length,0); }
+  j.advance(6); assert(new Set(drawn).size>=3);
+  assert(points.every(([x,y])=>x>=31.999&&x<=358.001&&y>=31.999&&y<=812.001));
+  const positions = compositor ? curves.map(c=>c.p[0]) : points;
+  if (mode==='DVD') { assert(positions.some((p,i)=>i>1&&p[0]<positions[i-1][0])); assert(positions.some((p,i)=>i>1&&p[1]<positions[i-1][1])); }
+  if (compositor) {
+    assert(curves.length > 30 && curves.length < 50);
+    assert(curves.every(c=>c.key==='position'&&c.format==='linear'&&Math.abs(c.duration-.42)<1e-8&&c.p.length===8&&c.removes===false));
+    assert(points.length < 8, 'display frames must not be driven by setCenter');
+  }
+  const stop=points.length; front=true; j.calls['frontDisplayDidChange:'](null,()=>{},native({bundleIdentifier:()=> 'test.app'})); j.advance(1); assert.equal(points.length,stop); assert.equal(near.under.children().length,0);
+  front=false; j.calls['frontDisplayDidChange:'](null,()=>{},null); assert(points.length>stop, 'same-turn start');
+  locked=true; j.advance(1); const pause=points.length; j.advance(1); assert.equal(points.length,pause);
+  locked=false; j.advance(1); assert(points.length>pause);
+  const cat = root.children()[0].children()[0];
+  const frameCount = () => drawn.length;
+  prefs.mode={toString:()=> ' dvd '}; prefs.speed={toString:()=> '800'}; prefs.gait={toString:()=> '24'}; prefs.scale={toString:()=> '350'}; prefs.shade={toString:()=> 'false'};
+  j.change(); assert.equal(cat.bounds()[2],224); assert.equal(near.under.children().length,0);
+  if (compositor) assert(Math.abs(curves.at(-1).p[7][1]-curves.at(-1).p[0][1])>40,'new DVD path and speed');
+  const fast=frameCount(); j.advance(.9); assert(frameCount()-fast>=15,'new gait');
+  prefs.gait='2'; j.change(); const slow=frameCount(); j.advance(.9); assert(frameCount()-slow<=3,'slower gait');
+  front=true; j.calls['frontDisplayDidChange:'](null,()=>{},native({bundleIdentifier:()=> 'test.app'}));
+  prefs.scale='50'; prefs.mode='Patrol'; prefs.speed='20';
+  const away=points.length;
+  j.calls['frontDisplayDidChange:'](null,()=>{},null); assert.equal(points.length,away,'front getter still on app');
+  front=false; j.advance(.021); assert.equal(cat.bounds()[2],32,`early retry: ${mode}/${compositor}, ${JSON.stringify([...j.queue].map(([id,t])=>[id,t.at-j.clock()]))}, ${j.lines}`);
+  if (compositor) {
+    const c=curves.at(-1); assert(Math.abs(c.p[7][0]-c.p[0][0])<=9.1,'new low speed');
+    assert(removed.length > 0,'animation cleaned up');
+  }
+  j.advance(.5); j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0); assert.equal(near.under.children().length,0);
+  assert.deepEqual(j.lines, ['Tilcayo 1.2: Home Screen overlay ready '+(compositor ? '(Core Animation)' : '(timer fallback)')]);
+}
+for (const mode of ['Patrol','DVD','Wander']) for (const compositor of [false,true]) testCat(mode, compositor);
+for (const [key,min,max] of [['speed',20,800],['gait',2,24],['scale',30,350],['radius',45,240]]) { const row=packages[0].prefs.find(p=>p.key===key); assert.deepEqual([row.min,row.max],[min,max]); }
+testCat('Patrol', false, true);
+console.log('Tilcayo 1.2: package integrity, compositor and fallback, settings, detours, dock sleep, tap passthrough, DVD corner and paw cleanup OK');

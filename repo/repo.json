@@ -27,12 +27,12 @@
   {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
-   "version": "1.1",
+   "version": "1.2",
    "author": "VityaIG1",
-   "description": "A tiny cat roams your Home Screen and shades nearby icon corners.",
+   "description": "A desktop cat with icon-safe routes, dock naps and fading paw prints.",
    "section": "Home Screen",
-   "file": "packages/com.vityaig1.tilcayo-1.1.json",
-   "sha256": "0b30dafcfd133c7c810aafabb4a3c462dea1e8508603bd21f7009522d1a44bae",
+   "file": "packages/com.vityaig1.tilcayo-1.2.json",
+   "sha256": "3be113fbd0a34d31e52e78d9eb9cb801549de96b3f42da1bb1fbcc54e76b8d8a",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],
