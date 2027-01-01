@@ -2,7 +2,7 @@
 
 Источник твиков для [jinsb](https://github.com/34306/jinsb) на iOS 27.0–27.2.1.
 
-Адрес источника для приложения: `https://vityaig.github.io/VityaRepo/repo/repo.json`
+Адрес источника для приложения: `https://vityaig1.github.io/VityaRepo/repo/repo.json`
 
 ## Твики
 
