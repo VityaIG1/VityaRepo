@@ -9,9 +9,9 @@ const pkg=JSON.parse(bytes), sprite=fs.readFileSync(base+'badge.png');
 assert(pkg.script.includes(sprite.toString('base64')));
 const probe=pkg.script.replace('  setupActions();','  Object.assign(probe,{greeting,expand,hex,rgb,cycle,resolved});\n  setupActions();');
 
-function simulate({resident=true,stored=new Map()}={}) {
-  const logs=[], calls={}, queue=new Map(), probeApi={};
-  let time=0,hour='12',tz='MSK',seq=0,change,toggle,front=null,locked=false,imgData,pasted=null;
+function simulate({resident=true,stored=new Map(),atria=false}={}) {
+  const logs=[], calls={}, queue=new Map(), probeApi={}, opened=[], cleanup=[];
+  let time=0,hour='12',tz='MSK',seq=0,change,toggle,front=null,locked=false,imgData,pasted=null,imageWritable=true,defaultsWritable=true;
   function native(object={}) {
     object.call=(sel,...a)=>sel==='respondsToSelector:' ? typeof object[a[0].replaceAll(':','_')]==='function' : object[sel.replaceAll(':','_')](...a);
     object.isEqual_=other=>object===other; return object;
@@ -19,6 +19,7 @@ function simulate({resident=true,stored=new Map()}={}) {
   function view(frame=[0,0,390,844]) {
     const v=native({kids:[],frame:()=>frame,bounds:()=>[0,0,frame[2],frame[3]],safeAreaInsets:()=>[48,0,24,0],
       setFrame_:a=>{frame=Array.from(a);},window:()=>({}),isHidden:()=>!!v.hidden,setHidden_:x=>{v.hidden=x;},
+      convertRect_toView_:(r,target)=>{const out=r.slice(); for(let q=v;q!==target;q=q.parent){assert(q);out[0]+=q.frame()[0];out[1]+=q.frame()[1];}return out;},
       superview:()=>v.parent,addSubview_:x=>{x.parent=v;v.kids.push(x);},removeFromSuperview:()=>{if(v.parent) v.parent.kids=v.parent.kids.filter(x=>x!==v);v.parent=null;},
       setText_:x=>{v.str=x;},text:()=>v.str,setTextColor_:x=>{v.fg=x;},setImage_:x=>{v.img=x;},
       setAccessibilityLabel_:x=>{v.desc=x;},sizeThatFits_:()=>[v.str?.length*9||40,36],
@@ -30,7 +31,8 @@ function simulate({resident=true,stored=new Map()}={}) {
     for(const method of ['Font','UserInteractionEnabled','NumberOfLines','AccessibilityViewIsModal','IsAccessibilityElement','AdjustsFontSizeToFitWidth','MinimumScaleFactor','ContentMode','BackgroundColor','TextAlignment','BorderStyle','Placeholder','ClearButtonMode','AutocorrectionType','AutocapitalizationType','KeyboardAppearance','SpellCheckingType','TintColor']) v['set'+method+'_']=()=>{};
     return v;
   }
-  const root=view();
+  const root=view(), page=view([12,18,390,700]), original=view([16,63,285,34]), other=view([16,63,285,34]);
+  if (atria) {root.addSubview_(page);page.addSubview_(original);view().addSubview_(other);}
   function controller(v=view()) {
     const c=native({view:()=>v,viewIfLoaded:()=>v,setModalPresentationStyle_:()=>{},setModalInPresentation_:()=>{},
       presentedViewController:()=>c.child,presentingViewController:()=>c.parent,presentViewController_animated_completion_:d=>{c.child=d;d.parent=c;},
@@ -42,14 +44,16 @@ function simulate({resident=true,stored=new Map()}={}) {
   const app=native({accessibilityFrontMostApplication:()=>front,windowSceneManager:()=>mgr});
   const keys=new Map(), names={H:()=>hour,'h:mm a':()=>hour+':00','MMM d, yyyy':()=> 'Jan 1, 2027',EEEE:()=> 'Friday',zzz:()=>tz};
   function url(path) {return native({path:()=>path,URLByAppendingPathComponent_isDirectory_:n=>url(path+'/'+n),isFileURL:()=>true,startAccessingSecurityScopedResource:()=>true,stopAccessingSecurityScopedResource:()=>{}});}
-  function data(name,size=350) { return native({name,length:()=>size,writeToURL_atomically_:()=>{imgData=name;return true;}}); }
+  function data(name,size=350) { return native({name,length:()=>size,writeToURL_atomically_:()=>{if(!imageWritable)return false;imgData=name;return true;}}); }
   const pickerClass=native({instancesRespondToSelector_:()=>true,alloc:()=>native({initWithDocumentTypes_inMode_:(types,mode)=> {assert.deepEqual(Array.from(types),['public.image']);assert.equal(mode,0);return controller();}})});
   const registry={
     UIApplication:native({sharedApplication:()=>app}), SBLockScreenManager:native({sharedInstance:()=>native({isUILocked:()=>locked})}),
     NSDate:{date:()=>({})}, NSTimeZone:{localTimeZone:()=>({name:()=>tz,secondsFromGMTForDate_:()=>0})}, NSLocale:{localeWithLocaleIdentifier_:a=>a},
     NSDateFormatter:{alloc:()=>({init:()=>{let p;return {setLocale_:()=>{},setTimeZone_:()=>{},setDateFormat_:a=>{p=a;},stringFromDate_:()=>names[p]()};}})},
     UIDevice:{currentDevice:()=>({systemVersion:()=> '27.0.1',model:()=> 'iPhone'})},
-    NSUserDefaults:{standardUserDefaults:()=>({stringForKey_:k=>stored.get(k),setObject_forKey_:(x,k)=>stored.set(k,x)})},
+    ARIWelcomeLabelView:atria ? {} : null,
+    NSURL:native({URLWithString_:url}), LSApplicationWorkspace:native({defaultWorkspace:()=>native({openURL_:u=>{opened.push(u.path());return true;}})}),
+    NSUserDefaults:{standardUserDefaults:()=>native({stringForKey_:k=>stored.get(k),setObject_forKey_:(x,k)=>{if(defaultsWritable)stored.set(k,x);},synchronize:()=>true})},
     NSFileManager:{defaultManager:()=>({URLsForDirectory_inDomains_:()=>[url('/support')],fileExistsAtPath_:()=>!!imgData,attributesOfItemAtPath_error_:()=>({NSFileSize:350}),createDirectoryAtURL_withIntermediateDirectories_attributes_error_:()=>true,removeItemAtURL_error_:()=>{imgData=null;return true;}})},
     NSData:{alloc:()=>({initWithBase64EncodedString_options_:()=>data('original cat')}),dataWithContentsOfURL_:a=>data(a.path().startsWith('/support')?imgData:'chosen file')},
     UIImage:{imageWithData_:d=>({name:d.name,size:()=>[100,100]}),systemImageNamed_:n=>n},
@@ -62,7 +66,8 @@ function simulate({resident=true,stored=new Map()}={}) {
   };
   function register(s,fn,period=0){const i=++seq;queue.set(i,{at:time+s*1000,fn,period});return ()=>queue.delete(i);}
   const env={probe:probeApi,Date:{now:()=>time},device:{model:'iPhone13,2'},cls:k=>registry[k],pref:k=>keys.get(k),log:(...s)=>logs.push(s.join(' ')),
-    onPrefs:f=>{change=f;},onSwitch:f=>{toggle=f;},whenGone:()=>{},after:(s,f)=>register(s,f),every:(s,f)=>register(s,f,s*1000),
+    setPref:(k,value)=>{keys.set(k,value);change();},views:k=>k==='ARIWelcomeLabelView'&&atria ? [original,other].filter(v=>!v.isHidden()) : [],
+    onPrefs:f=>{change=f;},onSwitch:f=>{toggle=f;},whenGone:(...args)=>cleanup.push(args),after:(s,f)=>register(s,f),every:(s,f)=>register(s,f,s*1000),
     hook:(c,s,f)=>{calls[c+' '+s]=f;}};
   if(resident)env.newClass=(n,c,methods)=>({alloc:()=>({init:()=>({methods})})});
   new vm.Script(probe).runInNewContext(env);
@@ -70,8 +75,8 @@ function simulate({resident=true,stored=new Map()}={}) {
   function click(b){assert(b && b.target,JSON.stringify(logs));if(resident)b.target.methods[b.sel][1](b.target,()=>{},b);else calls['UIControl sendAction:to:forEvent:'](b,()=>{},b.sel,b);advance(.09);}
   const children=()=>ctl.child.view().kids[0].kids;
   const find=s=>children().find(e=>e.caption===s||e.desc===s||e.symbol===s);
-  return {logs,calls,root,ctl,advance,click,children,find,queue,probeApi,stored,keys,change:()=>change(),toggle:bool=>toggle(bool),get image(){return imgData;},
-    night(){hour='3';tz='PST';},front(b){front=b?native({bundleIdentifier:()=>b}):null; calls['SpringBoard frontDisplayDidChange:'](app,()=>{},front);},lock(v){locked=v;},paste(v){pasted=v?data('pasted image'):null}}
+  return {logs,calls,root,ctl,advance,click,children,find,queue,probeApi,stored,keys,original,other,page,opened,cleanup,change:()=>change(),toggle:bool=>toggle(bool),get image(){return imgData;},
+    night(){hour='3';tz='PST';},front(b){front=b?native({bundleIdentifier:()=>b}):null;},lock(v){locked=v;},paste(v){pasted=v?data('pasted image'):null;},imageWrites(v){imageWritable=v;},defaultsWrites(v){defaultsWritable=v;}}
 }
 
 for(const resident of [true,false]) {
@@ -83,24 +88,49 @@ for(const resident of [true,false]) {
   s.advance(.1); const banner=s.root.kids[0];
   assert.equal(banner.kids[1].str,'Good Noon  ·  iOS 27.0.1'); assert.equal(banner.kids[0].img.name,'original cat');
   s.night(); assert.equal(f.resolved('%GREETING% · %TIMEZONE%'),'Good Night · PST');
+  assert.deepEqual(s.calls,{},'no SpringBoard or UIControl hooks');
+  s.keys.set('starRepo',true); s.change(); s.change();
+  assert.deepEqual(s.opened,['https://github.com/VityaIG1/VityaRepo']); assert.equal(s.keys.get('starRepo'),false);
+  if(!resident) {
+    assert(!banner.target,'no global UIControl hook for non-resident mode');
+    s.keys.set('template','Fallback %IOS%'); s.change(); assert.equal(banner.kids[1].str,'Fallback iOS 27.0.1');
+    continue;
+  }
   s.click(banner); const input=s.children().find(v=>v.str==='%GREETING%  ·  %IOS%'); input.setText_('Hello %DEVICE%');
   s.click(s.find('What are the template variables?'));
   assert(s.ctl.child.child.message.includes('%IOS%')); assert(s.ctl.child.child.message.includes('%GREETING%'));
   s.ctl.child.child.dismissViewControllerAnimated_completion_();
   s.click(s.find('Text color')); s.click(s.find('RGB: Off')); s.click(s.find('Done'));
   s.click(s.find('Change leading image'));
-  if(resident){s.click(s.find('Choose from Files'));const p=s.ctl.child.child; p.dismissViewControllerAnimated_completion_();p.delegate.methods['documentPicker:didPickDocumentsAtURLs:'][1](p.delegate,()=>{},p,[{isFileURL:()=>true,path:()=>'/tmp/image.png'}]);}
-  else {s.paste(true);s.click(s.find('Paste Image'));}
-  s.click(s.find('Save'));
+  s.click(s.find('Choose from Files'));const p=s.ctl.child.child; p.dismissViewControllerAnimated_completion_();p.delegate.methods['documentPicker:didPickDocumentsAtURLs:'][1](p.delegate,()=>{},p,[{isFileURL:()=>true,path:()=>'/tmp/image.png'}]);
+  s.defaultsWrites(false); s.click(s.find('Save')); assert.equal(s.ctl.child.child.title,'Could not save greeting'); s.ctl.child.child.dismissViewControllerAnimated_completion_();
+  s.defaultsWrites(true); s.imageWrites(false); s.click(s.find('Save'));
+  assert.equal(s.ctl.child.child.title,'Text saved'); assert.equal(JSON.parse(s.stored.get(id+'.style')).text,'Hello %DEVICE%');
+  s.ctl.child.child.dismissViewControllerAnimated_completion_(); s.imageWrites(true); s.click(s.find('Save'));
   assert.equal(s.ctl.child,null); assert.equal(banner.kids[1].str,'Hello iPhone13,2');
   assert.equal(banner.kids[0].img.name,resident?'chosen file':'pasted image');
   const start=banner.kids[1].fg; s.advance(.2); assert.notDeepEqual(banner.kids[1].fg,start);
-  s.front('test.app'); assert(banner.isHidden()); assert.equal(s.queue.size,1);
-  s.front(null); s.advance(.1); assert(!banner.isHidden());
+  s.front('test.app'); s.advance(.65); assert(banner.isHidden()); assert.equal(s.queue.size,1);
+  s.front(null); s.advance(.65); assert(!banner.isHidden());
   s.lock(true); s.advance(1); assert(banner.isHidden());
-  s.lock(false); s.advance(1); s.keys.set('vertical',40); s.change(); assert.equal(banner.frame()[1],88);
+  s.lock(false); s.advance(1); s.keys.set('vertical',40); s.change(); assert.equal(banner.frame()[1],118);
   s.toggle(false); assert(banner.isHidden());
   assert.deepEqual(s.logs,[]);
   const reload=simulate({resident,stored:s.stored}); reload.advance(.1); assert.equal(reload.root.kids[0].kids[1].str,'Hello iPhone13,2');
 }
-console.log('WelcomeLabel: assets, local-time greetings, template editor, image import and paste, RGB, persistence and cleanup OK');
+for(const resident of [true,false]) {
+  const s=simulate({resident,atria:true}); s.advance(.1); const banner=s.root.kids.at(-1);
+  assert.deepEqual(banner.frame().slice(0,2),[28,81]);
+  assert(s.original.isHidden()); assert(!s.other.isHidden(),'do not affect the greeting outside the Home Screen tree');
+  s.advance(.65); assert.deepEqual(banner.frame().slice(0,2),[28,81],'capture the known view after the engine stops listing hidden views');
+  s.original.setFrame_([20,73,280,40]); s.change(); assert.deepEqual(banner.frame().slice(0,2),[32,91]);
+  s.original.setHidden_(false); s.advance(.65); assert(s.original.isHidden(),'Atria redraw does not leave two greetings');
+  s.page.setHidden_(true); s.change(); assert(!s.original.isHidden()); assert.equal(banner.frame()[1],78);
+  s.page.setHidden_(false); s.change(); assert(s.original.isHidden());
+  s.front('test.app'); s.advance(.65); assert(!s.original.isHidden() && banner.isHidden());
+  s.front(null); s.advance(.65); assert(s.original.isHidden());
+  s.toggle(false); assert(!s.original.isHidden() && banner.isHidden());
+  if (!resident) assert(s.cleanup.some(x=>x[0]===s.original && x[1]==='setHidden:' && x[2]===0));
+  assert.deepEqual(s.logs,[]);
+}
+console.log('WelcomeLabel: Atria placement/restoration, retained template on image failure, editor, preferences fallback, RGB and GitHub shortcut OK');

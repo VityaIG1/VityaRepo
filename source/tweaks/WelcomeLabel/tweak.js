@@ -12,12 +12,32 @@
   const HELP = Object.keys(SYMBOLS).map(key => `%${key}% — ${SYMBOLS[key]}`).join('\n\n');
   const presets = ['#FFFFFF','#171725','#FF5D77','#FF9B5B','#FFD966','#56D6AB','#69B7FF','#BB8CFF'];
   const has = (o,s) => !!o && typeof o.call==='function' && !!o.call('respondsToSelector:',s);
-  const same = (a,b) => !!a && !!b && (a === b || a.isEqual_(b));
+  const same = (a,b) => !!a && !!b && (a === b || has(a,'isEqual:') && a.isEqual_(b));
+  const rect = a => Array.isArray(a) && a.length === 4 && a.every(Number.isFinite) && a[2]>1 && a[3]>1;
+  const repoURL = 'https://github.com/VityaIG1/VityaRepo';
+  let openingRepo = false;
+  function openRepo() {
+    const workspace = cls('LSApplicationWorkspace');
+    const ws = has(workspace,'defaultWorkspace') && workspace.defaultWorkspace();
+    const urls = cls('NSURL');
+    const url = has(urls,'URLWithString:') && urls.URLWithString_(repoURL);
+    if (!url) return;
+    if (has(ws,'openURL:') && ws.openURL_(url)) return;
+    const sb = cls('UIApplication').sharedApplication();
+    if (has(sb,'applicationOpenURL:')) sb.applicationOpenURL_(url);
+  }
+  function checkRepoSwitch() {
+    if (openingRepo || typeof setPref !== 'function' || !/^(true|1|yes|on)$/i.test(String(pref('starRepo')))) return;
+    openingRepo = true;
+    try { setPref('starRepo',false); openRepo(); }
+    finally { openingRepo = false; }
+  }
   const first = a => Array.isArray(a) ? a[0] : a && Number(a.count()) > 0 ? a.objectAtIndex_(0) : null;
   const clamp = (x,a,b) => Math.max(a,Math.min(x,b));
   const UIColor = () => cls('UIColor');
   const homeApp = () => cls('UIApplication').sharedApplication();
-  let enabled = true, inApp = false, host, banner, badge, title, editor, picker;
+  let enabled = true, host, banner, badge, title, editor, picker, replaced, watchedOriginal;
+  let renderedKey='', renderedAt=-Infinity, displayedText='';
   let asset, savedImage, imageLoaded = false, preview, lastText = '', lastColor = '', hueTimer;
   let route = [], actions, errorText = '', editorActions = [];
   const hueColors = new Map(), formatters = new Map(), fixedColors = new Map();
@@ -47,6 +67,18 @@
     style={ text: typeof raw.text==='string' && raw.text.trim() ? raw.text.slice(0,160) : DEFAULT,
       color:hex(raw.color) || WHITE, rainbow:raw.rainbow===true };
     return style;
+  }
+  function template() {
+    const text = !actions && pref('template');
+    return typeof text==='string' && text.trim() ? text.slice(0,160) : loadStyle().text;
+  }
+  function saveStyle(data) {
+    const d=defaults(), key=ID+'.style', encoded=JSON.stringify(data);
+    d.setObject_forKey_(encoded,key);
+    if (String(d.stringForKey_(key)) !== encoded) return false;
+    if (has(d,'synchronize')) d.synchronize();
+    style=data; renderedAt=-Infinity;
+    return true;
   }
   function rgb(h) {
     const segment = (h - Math.floor(h))*6, x = 1 - Math.abs(segment%2-1);
@@ -129,7 +161,7 @@
     if (a11y || caption) b.setAccessibilityLabel_(a11y || caption);
     const tag = ++nextTag;
     b.setTag_(tag); group.push({tag,b,handler});
-    b.addTarget_action_forControlEvents_(actions || b, actions ? ACTION : 'setNeedsLayout',64);
+    if (actions) b.addTarget_action_forControlEvents_(actions,ACTION,64);
     return b;
   }
   function dispatch(sender) {
@@ -141,14 +173,11 @@
   function setupActions() {
     if (typeof newClass === 'function') safe(() => {
       const actionClass = newClass('VIGWelcomeLabelActions','NSObject',{
-        [ACTION]: ['v@:@', (self,orig,sender)=>dispatch(sender)],
+        [ACTION]: ['v@:@', (self,orig,sender)=>after(.001,()=>safe(()=>dispatch(sender)))],
         'documentPicker:didPickDocumentsAtURLs:': ['v@:@@', (self,orig,p,urls)=>safe(()=>picked(p,first(urls)))],
         'documentPickerWasCancelled:': ['v@:@',(self,orig,p)=> { if (same(picker,p)) picker=null; }]
       });
       actions = actionClass.alloc().init();
-    });
-    if (!actions) hook('UIControl','sendAction:to:forEvent:',(self,orig,sel,target)=>{
-      const result=orig(); if (enabled && sel==='setNeedsLayout' && same(self,target)) safe(()=>dispatch(self)); return result;
     });
   }
   function label(frame,size,weight=0) {
@@ -163,7 +192,7 @@
   function home() {
     const a=homeApp(), can=has(a,'accessibilityFrontMostApplication');
     const front=can && a.accessibilityFrontMostApplication();
-    if (front && (!has(front,'bundleIdentifier') || String(front.bundleIdentifier())!=='com.apple.springboard') || !can && inApp) return null;
+    if (front && (!has(front,'bundleIdentifier') || String(front.bundleIdentifier())!=='com.apple.springboard')) return null;
     const lock=cls('SBLockScreenManager');
     const lm=has(lock,'sharedInstance') && lock.sharedInstance();
     if (has(lm,'isUILocked') && lm.isUILocked()) return null;
@@ -176,7 +205,8 @@
   }
   function createBanner(root) {
     if (!banner) {
-      banner=button([0,0,100,36],null,openEditor,route,null,'Edit WelcomeLabel');
+      banner=actions ? button([0,0,100,36],null,openEditor,route,null,'Edit WelcomeLabel') : cls('UIView').alloc().initWithFrame_([0,0,100,36]);
+      if (!actions) banner.setUserInteractionEnabled_(false);
       badge=picture([4,4,28,28], currentImage());
       title=label([40,0,60,36],19,.25);
       title.setAdjustsFontSizeToFitWidth_(true); title.setMinimumScaleFactor_(.62);
@@ -203,22 +233,70 @@
     if (!active && hueTimer) { hueTimer(); hueTimer=null; }
     if (active) paintHue();
   }
-  function hide() { if (banner && !banner.isHidden()) banner.setHidden_(true); clockState(); }
+  function restoreOriginal() {
+    const current=replaced; replaced=null;
+    if (current && has(current.view,'setHidden:') && current.view.isHidden()) current.view.setHidden_(current.hidden);
+  }
+  function onPage(view,root) {
+    for (let v=view.superview(), i=0; v && i<32; i++, v=v.superview()) {
+      if (v.isHidden()) return false;
+      if (same(v,root)) return true;
+    }
+    return false;
+  }
+  function originalAt(root,w) {
+    const candidates=typeof views==='function' && cls('ARIWelcomeLabelView') ? views('ARIWelcomeLabelView') : [];
+    const known=replaced && replaced.view;
+    const all=known ? [known] : [];
+    if (Array.isArray(candidates)) all.push(...candidates.slice(0,40));
+    else if (has(candidates,'count') && has(candidates,'objectAtIndex:')) {
+      for (let i=0, n=Math.min(40,Number(candidates.count())); i<n; i++) all.push(candidates.objectAtIndex_(i));
+    }
+    let best=null;
+    for (const view of all) {
+      if (!view || !has(view,'convertRect:toView:') || !has(view,'setHidden:') || (!same(view,known) && view.isHidden()) || !onPage(view,root)) continue;
+      const f=view.convertRect_toView_(view.bounds(),root);
+      if (!rect(f) || f[0]+f[2] < 12 || f[0] > w-52 || f[1] < 0 || f[1] > 220) continue;
+      const score=Math.min(w,f[0]+f[2])-Math.max(0,f[0]);
+      if (!best || score>best.score) best={view,f,score};
+    }
+    return best;
+  }
+  function replaceOriginal(target) {
+    if (!same(replaced && replaced.view,target)) restoreOriginal();
+    if (!target) return;
+    if (!replaced) replaced={view:target,hidden:target.isHidden()};
+    if (actions || same(watchedOriginal,target)) { if (!target.isHidden()) target.setHidden_(true); return; }
+    if (typeof whenGone !== 'function') { replaced=null; return; }
+    whenGone(target,'setHidden:',0); watchedOriginal=target;
+    if (!target.isHidden()) target.setHidden_(true);
+  }
+  function hide() {
+    if (banner && !banner.isHidden()) banner.setHidden_(true);
+    restoreOriginal(); clockState();
+  }
   function update() {
     const h=enabled && home();
     if (!h) { hide(); return; }
     createBanner(h.root);
-    const text=resolved(loadStyle().text);
-    if (lastText!==text) { title.setText_(text); banner.setAccessibilityLabel_('Edit WelcomeLabel: '+text); lastText=text; }
+    const key=template(), minute=Math.floor(Date.now()/60000);
+    if (key!==renderedKey || minute!==renderedAt) { displayedText=resolved(key); renderedKey=key; renderedAt=minute; }
+    if (lastText!==displayedText) { title.setText_(displayedText); banner.setAccessibilityLabel_(actions ? 'Edit WelcomeLabel: '+displayedText : displayedText); lastText=displayedText; }
     const w=Number(h.root.bounds()[2]);
     if (!Number.isFinite(w) || w<105) { hide(); return; }
     const inset=h.root.safeAreaInsets(), top=Number(inset[0]) || 0;
     const raw=pref('vertical'), n=raw==null || raw==='' ? 0 : Number(raw);
-    const y=top+clamp(Number.isFinite(n)?n:0,0,126);
-    const fit=title.sizeThatFits_([w-72,36]);
-    const width=clamp(Math.ceil(Number(fit[0]) || w-80)+46,100,w-28);
-    const frame=[14,y,width,36];
-    if (!banner.frame().every((v,i)=>Math.abs(v-frame[i])<.5)) { banner.setFrame_(frame); title.setFrame_([40,0,width-42,36]); }
+    const target=originalAt(h.root,w);
+    const height=target ? clamp(target.f[3],28,54) : 36;
+    const x=target ? clamp(target.f[0],4,w-95) : 14;
+    const y=target ? target.f[1]+(target.f[3]-height)/2 : top+30+clamp(Number.isFinite(n)?n:0,0,126);
+    const fit=title.sizeThatFits_([w-x-52,height]);
+    const width=clamp(Math.ceil(Number(fit[0]) || w-x-52)+46,78,w-x-8);
+    const frame=[x,y,width,height];
+    if (!banner.frame().every((v,i)=>Math.abs(v-frame[i])<.5)) {
+      banner.setFrame_(frame); title.setFrame_([40,0,width-42,height]); badge.setFrame_([4,(height-28)/2,28,28]);
+    }
+    replaceOriginal(target && target.view);
     if (banner.isHidden()) banner.setHidden_(false);
     if (!loadStyle().rainbow) {
       const c=loadStyle().color;
@@ -272,10 +350,13 @@
   function showPanel(mode) { rememberDraft(); renderEditor(mode); }
   function save() {
     rememberDraft();
-    if (!storeImage(editor)) { alert(editor.ctl,'Could not save image','Try a smaller PNG or JPEG.'); return; }
     const data={text:editor.text || DEFAULT,color:editor.color,rainbow:editor.rainbow};
-    defaults().setObject_forKey_(JSON.stringify(data),ID+'.style');
-    style=data;
+    if (!safe(()=>saveStyle(data))) { alert(editor.ctl,'Could not save greeting','Your draft is still here. Try Save again.'); return; }
+    if (!safe(()=>storeImage(editor))) {
+      safe(update);
+      alert(editor.ctl,'Text saved','The image could not be saved. Choose a smaller PNG or JPEG, or tap Cancel to keep the saved text.');
+      return;
+    }
     dismissEditor(); safe(update);
   }
   function renderEditor(mode) {
@@ -305,6 +386,7 @@
       pv.setTextColor_(d.rainbow?hue(Date.now()):color(d.color)); preview=pv;
       editorButton(panel,[0,217,74,44],'Cancel',dismissEditor);
       editorButton(panel,[w-76,217,76,44],'Save',save);
+      editorButton(panel,[0,270,w,44],'Star VityaRepo on GitHub',openRepo);
     } else if (mode==='color') {
       laid(panel,'TEXT COLOR',[0,44,w,22],12).setTextColor_(UIColor().secondaryLabelColor());
       const example=laid(panel,'WelcomeLabel',[0,70,w,46],21);
@@ -381,16 +463,9 @@
   }
 
   setupActions();
-  hook('SpringBoard','frontDisplayDidChange:',(self,orig,display)=>{
-    const result=orig();
-    safe(()=>{
-      const b=has(display,'bundleIdentifier') ? String(display.bundleIdentifier()) : '';
-      inApp=!!b && b!=='com.apple.springboard';
-      if (inApp) hide(); else { update(); after(.08,()=>safe(update)); }
-    }); return result;
-  });
-  onSwitch(on=>safe(()=> { enabled=!!on; if (!enabled) { dismissEditor(); hide(); } else update(); }));
-  onPrefs(()=>safe(update));
-  every(1,()=> { if (enabled) safe(update); });
-  after(.02,()=>safe(update));
+  function refresh() { try { update(); } catch (e) { safe(hide); safe(()=>{ throw e; }); } }
+  onSwitch(on=>safe(()=> { enabled=!!on; if (!enabled) { hide(); dismissEditor(); } else refresh(); }));
+  onPrefs(()=> { if (enabled) safe(checkRepoSwitch); refresh(); });
+  every(.6,()=> { if (enabled) refresh(); });
+  after(.02,refresh);
 })();

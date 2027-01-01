@@ -19,7 +19,7 @@ function env(prefs, classes, opts = {}) {
       throw Error('unbounded timer');
     },
     run: script => vm.runInNewContext(script, { test: opts.test, Array, Date: { now: () => now }, cls: k => classes[k] || null, views: opts.views || (()=>[]), whenGone: () => {},
-      hook: (k,m,f) => { calls[m] = f; return true; }, pref: k => prefs[k], log: (...l) => lines.push(l.join(' ')),
+      hook: (k,m,f) => { calls[m] = f; return true; }, pref: k => prefs[k], setPref: (k,v)=>{prefs[k]=v;onPrefs();}, log: (...l) => lines.push(l.join(' ')),
       every: (s,f) => schedule(s,f,true), after: (s,f) => schedule(s,f,false), onPrefs: f => onPrefs = f, onSwitch: f => onSwitch = f }) };
 }
 const nextID = (() => { let i = 0; return () => ++i; })();
@@ -72,7 +72,8 @@ function testCat(mode, compositor = false, effects = false) {
   const ctl=native({viewIfLoaded:()=>root}), shell=native({homeScreenViewController:()=>ctl}), scene=native({homeScreenController:()=>shell}), mgr=native({embeddedDisplayWindowScene:()=>scene});
   const app=native({ windowSceneManager:()=>mgr, accessibilityFrontMostApplication:()=>front?native({bundleIdentifier:()=> 'test.app'}):null });
   const lock=native({isUILocked:()=>locked});
-  const j=env(prefs, {UIApplication:{sharedApplication:()=>app}, SBLockScreenManager:native({sharedInstance:()=>lock}),
+  const opened=[];
+  const j=env(prefs, {NSURL:native({URLWithString_:s=>s}), LSApplicationWorkspace:native({defaultWorkspace:()=>native({openURL_:s=>{opened.push(s);return true;}})}), UIApplication:{sharedApplication:()=>app}, SBLockScreenManager:native({sharedInstance:()=>lock}),
     SBDockView:dockClass, UILabel:dockClass, UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})},
     UIImageView:{alloc:()=>({initWithImage_:art=>{
       if (art?.fixtureIcon) { const o=v('imageCopy'); copies.push(o); return o; }
@@ -88,6 +89,8 @@ function testCat(mode, compositor = false, effects = false) {
     perches:()=>perches, hops:()=>hops, air:()=>air, snakeGap:()=>snakeGap, makeHops, rememberLanding, recent:()=>recentLandings.length });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
+    prefs.starRepo=true; j.change(); j.change();
+    assert.equal(prefs.starRepo,false); assert.deepEqual(opened,['https://github.com/VityaIG1/VityaRepo']);
     const wait = (name,timeout=18) => {
       for(let i=0;i<timeout*40;i++){if(physics.state()===name)return; j.advance(.025);}
       assert.fail(`expected ${name}, got ${physics.state()}: ${j.lines}`);

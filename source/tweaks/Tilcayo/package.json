@@ -4,7 +4,7 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "A Home Screen cat: Dock stunts, icon parkour, cozy naps and a roaming icon parade.",
+  "description": "Pick up a playful Home Screen cat, watch it flip and nap on the Dock, or let apps and folders parade behind it.",
   "prefs": [
     {
       "key": "menuPlay",
@@ -115,6 +115,12 @@
       "max": 240,
       "step": 5,
       "default": 100
+    },
+    {
+      "key": "starRepo",
+      "title": "Star VityaRepo on GitHub",
+      "kind": "switch",
+      "default": false
     }
   ]
 }

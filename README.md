@@ -17,9 +17,9 @@ A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**
 
 ## WelcomeLabel 1.0
 
-Tap your greeting to open the editor. The left image button lets you pick an image from Files or paste a copied image; select **Restore Tilcayo** to go back to the default. The palette and **?** buttons sit to the right of the template. Pick a swatch, enter a hex color, or enable **RGB** to cycle one solid text color at a time. Tap **Save** to keep your changes.
+WelcomeLabel takes the place of Atria’s primary Home Screen greeting when it finds one, without changing the icon grid. Tap the greeting to open the editor. The left image button lets you pick an image from Files or paste a copied image; select **Restore Tilcayo** to go back to the default. The palette and **?** buttons sit to the right of the template. Pick a swatch, enter a hex color, or enable **RGB** to cycle one solid text color at a time. Tap **Save** to keep your changes.
 
-Start with `%GREETING% · %IOS%`, or add `%TIME%`, `%DATE%`, `%DAY%`, `%TIMEZONE%` or `%DEVICE%`. `%GREETING%` uses your iPhone's local time zone and shows *Good Noon* in the 12 o'clock hour. Files import needs the resident JinSB engine; **Paste Image** remains available in the other mode.
+Start with `%GREETING% · %IOS%`, or add `%TIME%`, `%DATE%`, `%DAY%`, `%TIMEZONE%` or `%DEVICE%`. `%GREETING%` uses your iPhone's local time zone and shows *Good Noon* in the 12 o'clock hour. The Home Screen editor needs the resident JinSB engine. In non-resident mode, set **Greeting text** in the JinSB settings instead.
 
 The greeting and token idea is based on the supplied Atria Welcome Label example; this is a separate JinSB implementation.
 
@@ -36,6 +36,8 @@ The greeting and token idea is based on the supplied Atria Welcome Label example
 Drag the cat to pick it up. It leans as you move it and settles on release. With **Dock show** enabled, it jumps back to the Dock. Toggle **Pick up and drag the cat** to disable dragging.
 
 **Icon parade requires Dock show to be off and travel speed to be below 700 pt/s.** You can tune travel speed (20–800 pt/s), stride animation (2–24 frames/s), cat size (30–350%), and the reach of shadows around nearby icon corners.
+
+Both tweaks have a **Star VityaRepo on GitHub** shortcut at the bottom of their JinSB settings. It opens GitHub while the tweak is running; it does not star the repo automatically.
 
 ## Updating and troubleshooting
 

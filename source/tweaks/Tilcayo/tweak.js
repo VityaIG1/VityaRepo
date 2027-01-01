@@ -1293,8 +1293,26 @@
       return orig();
     });
   } catch (error) { log('Tilcayo: touch unavailable:', String(error)); }
+  const repoURL = 'https://github.com/VityaIG1/VityaRepo';
+  let openingRepo = false;
+  function openRepo() {
+    const workspace = cls('LSApplicationWorkspace');
+    const ws = has(workspace,'defaultWorkspace') && workspace.defaultWorkspace();
+    const urls = cls('NSURL');
+    const url = has(urls,'URLWithString:') && urls.URLWithString_(repoURL);
+    if (!url) return;
+    if (has(ws,'openURL:') && ws.openURL_(url)) return;
+    const sb = cls('UIApplication').sharedApplication();
+    if (has(sb,'applicationOpenURL:')) sb.applicationOpenURL_(url);
+  }
+  function checkRepoSwitch() {
+    if (openingRepo || typeof setPref !== 'function' || !/^(true|1|yes|on)$/i.test(String(pref('starRepo')))) return;
+    openingRepo = true;
+    try { setPref('starRepo',false); openRepo(); }
+    finally { openingRepo = false; }
+  }
   function monitor() { if (!probeTimer) probeTimer = every(0.45, () => guarded(probe)); }
-  onPrefs(() => guarded(() => { failures = 0; if (enabled) enterHome(); }));
+  onPrefs(() => { if (enabled) guarded(checkRepoSwitch); guarded(() => { failures = 0; if (enabled) enterHome(); }); });
   onSwitch(value => guarded(() => {
     enabled = !!value;
     homeRetry++;

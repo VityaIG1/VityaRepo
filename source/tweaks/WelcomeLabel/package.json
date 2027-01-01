@@ -4,21 +4,33 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "Put a personal greeting, a custom image and a solid or cycling text color on your Home Screen.",
+  "description": "Replace the Atria greeting with saved text, local-time variables, an image of your choice and solid or cycling RGB colors.",
   "prefs": [
     {
       "key": "tip",
-      "title": "Tap the greeting on your Home Screen to edit its image, text and colors.",
+      "title": "Tap the Home Screen greeting to edit it. Without the resident engine, use the text field below.",
       "kind": "note"
     },
     {
+      "key": "template",
+      "title": "Greeting text (non-resident mode)",
+      "kind": "text",
+      "default": ""
+    },
+    {
       "key": "vertical",
-      "title": "Move label down (pt)",
+      "title": "Standalone label offset (pt)",
       "kind": "slider",
       "min": 0,
       "max": 126,
       "step": 2,
       "default": 0
+    },
+    {
+      "key": "starRepo",
+      "title": "Star VityaRepo on GitHub",
+      "kind": "switch",
+      "default": false
     }
   ]
 }
