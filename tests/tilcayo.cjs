@@ -42,7 +42,7 @@ function testCat(mode, compositor = false, effects = false) {
   function v(name) {
     let children=[], parent=null, size=[0,0,0,0], hidden=false, alpha=1, tag=0, center=[];
     let followerCurve=null, followerAt=0;
-    const followerLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.follower');followerAt=j.clock();followerCurve=curve;},removeAnimationForKey_:key=>{assert.equal(key,'Tilcayo.follower');followerCurve=null;}});
+    const followerLayer=native({setCornerRadius_:()=>{},setCornerCurve_:()=>{},addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position');followerAt=j.clock();followerCurve=curve;},removeAnimationForKey_:key=>{assert.equal(key,'Tilcayo.position');followerCurve=null;}});
     function displayedCenter(){
       if(!followerCurve) return center.slice();
       const ps=followerCurve.p, t=Math.min(ps.length-1,(j.clock()-followerAt)/(1000*followerCurve.duration)*(ps.length-1));
@@ -54,7 +54,7 @@ function testCat(mode, compositor = false, effects = false) {
       setHidden_:v=>{hidden=v;}, isHidden:()=>hidden, safeAreaInsets:()=>[20,0,24,0], setTag_:v=>{tag=v;}, tag:()=>tag, viewWithTag_:t=>children.find(o=>o.tag()===t),
       setUserInteractionEnabled_:v=>{assert.equal(v,false);}, setAccessibilityElementsHidden_:()=>{}, setAutoresizingMask_:()=>{}, setClipsToBounds_:()=>{}, setContentMode_:()=>{},
       setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{center=[...p];if(name==='cat') points.push(center); else if(name==='copy'||name==='imageCopy') followerWrites++;}, center:displayedCenter, followerAt:()=>followerAt, followerCurve:()=>followerCurve, setAlpha_:v=>{alpha=v;}, alpha:()=>alpha,
-      layer:()=>compositor && name==='cat' ? cLayer : compositor && (name==='copy'||name==='imageCopy') ? followerLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
+      layer:()=>compositor && name==='cat' ? cLayer : compositor && name==='image' ? followerLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
       snapshotViewAfterScreenUpdates_:()=>{assert(alpha>.01,'take snapshot before hiding original'); const copy=v('copy'); copies.push(copy); return copy;},
       convertRect_fromView_:(b,under)=>under.pos, children:()=>children });
     return obj;
@@ -90,7 +90,7 @@ function testCat(mode, compositor = false, effects = false) {
     moveTo:(a,b,c,d)=>{x=a;y=b;dx=c;dy=d;}, corner:()=>jumpAt,
     dock:()=>dockPosition(Date.now()), rescan:()=>{dockAt=-Infinity;iconScanned=null;shadeAt=-Infinity;},
     sleeping:sleepBlend, sleepView:()=>bedView, zView:()=>zView,
-    perches:()=>perches, hops:()=>hops, air:()=>air, snakeGap:()=>snakeGap, makeHops, rememberLanding, recent:()=>recentLandings.length });`;
+    perches:()=>perches, hops:()=>hops, air:()=>air, targets:()=>landingIcons, others:()=>extras, extraPoint, makeHops, rememberLanding, recent:()=>recentLandings.length });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
     prefs.starRepo=true; j.change(); j.change();
@@ -187,131 +187,18 @@ function testCat(mode, compositor = false, effects = false) {
     assert(physics.corner()>j.clock()-30,'DVD corner hop without footprints');
     prefs.mode='Aisles'; j.change();
     physics.moveTo(100,230,1,0); j.advance(4);
-    const dockIcon=mkIcon(32,675); dockIcon.icon.superview=()=>dock;
-    iconPool=[near.icon,far.icon,ghost.icon,lower.icon,adjacent.icon,higher.icon,dockIcon.icon];
-    prefs.mode='Patrol'; prefs.speed=160; prefs.dock=false; prefs.followIcons=true; prefs.shade=false;
-    j.change(); j.advance(.4);
-    assert.equal(copies.length,4,'only grid apps follow; Dock, widget and hidden page are not copied');
-    assert([near,lower,adjacent,higher].every(e=>e.under.alpha()===0));
-    assert([far,ghost,dockIcon].every(e=>e.under.alpha()===1));
-    const start=copies.map(c=>c.center()); j.advance(1);
-    assert(copies.every((c,i)=>c.center().join()!==start[i].join()),'all four followers move');
-    assert(new Set(copies.map(c=>c.center().join())).size===4,'followers use different positions');
-    assert(copies.every(c=>c.center()[1]<=722),'snake stays above Dock');
-    assert.equal(copies.length,4,'rescanning retains existing copies');
-    iconPool=iconPool.filter(e=>e!==near.icon); physics.rescan(); j.advance(.2);
-    assert.equal(near.under.alpha(),1,'restore removed icon');
-    assert.equal(copies.filter(c=>c.superview()).length,3);
-    prefs.dock=true; j.change(); j.advance(.25);
-    assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'Dock toggle stops and restores followers');
-    assert.equal(copies.length,4,'enabled Dock mode prevents fresh snapshots');
-    prefs.dock=false; j.change(); j.advance(.25);
-    assert.equal(copies.filter(c=>c.superview()).length,3);
-    front=true; j.calls['frontDisplayDidChange:'](null,()=>{},native({bundleIdentifier:()=> 'test.app'}));
-    assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'restore icons on leaving the Home Screen');
-    showDock=false; physics.rescan();
-    const alt=mkIcon(25,260), missing=mkIcon(100,260);
-    delete alt.icon._iconImageView;
-    alt.icon.iconImageView=()=>alt.under;
-    alt.icon.icon=()=>native({applicationBundleID:()=> 'test.alt'});
-    alt.under.displayedImage=()=>({fixtureIcon:true});
-    alt.under.snapshotViewAfterScreenUpdates_=()=>assert.fail('direct icon image preferred');
-    missing.under.snapshotViewAfterScreenUpdates_=()=>{throw new Error('cannot snapshot');};
-    iconPool.push(alt.icon,missing.icon);
-    front=false; j.calls['frontDisplayDidChange:'](null,()=>{},null); j.advance(.35);
-    assert.equal(physics.dock(),null,'Dock geometry unavailable');
-    assert.equal(copies.filter(c=>c.superview()).length,4,'grid still follows when Dock lookup returns nothing');
-    assert.equal(alt.under.alpha(),0,'direct image works with alternate view and bundle selectors');
-    assert.equal(missing.under.alpha(),1,'unavailable icon stays put without disabling the rest');
-    assert.equal(dockIcon.under.alpha(),1,'Dock ancestry independently excludes the icon');
-    assert(j.lines.some(l=>l.includes('4 moving / 5 eligible')));
-    const activeCopies=copies.filter(c=>c.superview()), before=activeCopies.map(c=>c.center().join());
-    j.advance(.5);
-    assert(activeCopies.every((c,i)=>c.center().join()!==before[i]),'followers keep moving with no Dock geometry');
-    prefs.followIcons=false; j.change(); j.advance(.25);
-    assert.equal(alt.under.alpha(),1,'image-view fallback also restores the original');
-    assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'turning follow off restores original grid');
-    const labeled=mkIcon(25,260), folder=mkIcon(105,260), dockFolder=mkIcon(280,265);
-    const label=v('appName'), folderLabel=v('folderName'), dockLabel=v('dockFolderName');
-    label.setAlpha_(.7);
-    labeled.icon._labelView=()=>label;
+    const folder=mkIcon(105,260), dockIcon=mkIcon(320,774);
     folder.icon.icon=()=>native({isFolderIcon:()=>true});
     delete folder.icon._iconImageView;
     folder.icon.folderIconImageView=()=>folder.under;
-    folder.icon.subviews=()=>[folder.under,folderLabel];
-    folderLabel.isKindOfClass_=t=>t===dockClass;
-    dockFolder.icon.icon=()=>native({isFolderIcon:()=>true});
-    dockFolder.icon.superview=()=>dock; dockFolder.icon.labelView=()=>dockLabel;
-    iconPool=[labeled.icon,folder.icon,dockFolder.icon];
-    folderPool=[folder.icon,dockFolder.icon]; // Subtype enumeration must not duplicate icons.
-    prefs.followIcons=true; prefs.speed=695; prefs.mode='Patrol';
-    j.change(); j.advance(.22);
-    const small=copies.filter(c=>c.superview());
-    assert.equal(small.length,2,'an app and a folder follow; Dock folder is excluded');
-    assert(small.every(c=>c.bounds()[2]===40.5 && c.bounds()[3]===40.5),'75% size');
-    assert.equal(physics.snakeGap(),43.5,'three-point nominal gap');
-    assert.equal(label.alpha(),0); assert.equal(folderLabel.alpha(),0); assert.equal(dockLabel.alpha(),1);
-    const writes=followerWrites, scans=iconScans;
-    j.advance(1.5);
-    if(compositor) assert.equal(followerWrites,writes,'compositor moves icons without bridge center writes');
-    else assert(followerWrites-writes>8 && followerWrites-writes<=156,'timer fallback updates both icons together');
-    assert(iconScans-scans<=2,'no repeated full scans in the motion loop');
-    assert.equal(copies.filter(c=>c.superview()).length,2);
-    prefs.speed=700; j.change();
-    assert(copies.every(c=>!c.superview()),'at 700 stop following immediately');
-    assert.equal(label.alpha(),.7); assert.equal(folderLabel.alpha(),1);
-    assert.equal(labeled.under.alpha(),1); assert.equal(folder.under.alpha(),1);
-    const catBefore=Array.from(physics.xy());
-    prefs.speed=800; j.change(); j.advance(.2);
-    assert(copies.every(c=>!c.superview()),'at 800 do not attach followers');
-    assert.notDeepEqual(Array.from(physics.xy()),catBefore,'the speed limit only applies to followers');
-    prefs.speed=240; j.change(); j.advance(.22);
-    assert.equal(copies.filter(c=>c.superview()).length,2,'slow down to resume without reinjecting');
-    if (compositor) {
-      const dense=Array.from({length:24},(_,i)=>mkIcon(25+(i%4)*88,86+Math.floor(i/4)*88));
-      iconPool=dense.map(e=>e.icon); folderPool=[]; physics.rescan();
-      j.advance(2.8);
-      const chain=copies.filter(c=>c.superview());
-      assert.equal(chain.length,24,'no missing tail on a dense page');
-      assert(chain.every(c=>c.followerCurve()),'every icon receives a native curve');
-      assert.equal(new Set(chain.map(c=>c.followerAt())).size,1,'all icons use the same compositor time');
-      assert.equal(chain[0].followerAt(),curveAt,'the cat and the chain start on the same tick');
-      assert.equal(chain[0].followerCurve().duration,liveCurve.duration,'the cat and chain have the same lookahead');
-      assert(liveCurve.duration>=.65,'curves keep moving through a temporary JS stall');
-      const points=chain.map(c=>c.center());
-      const distances=points.slice(1).map((p,i)=>Math.hypot(p[0]-points[i][0],p[1]-points[i][1]));
-      assert(distances.every(d=>d>19 && d<48),`tail stays compact through turns: ${distances}`);
-      j.advance(.009);
-      assert(chain.every((c,i)=>Math.hypot(c.center()[0]-points[i][0],c.center()[1]-points[i][1])>.12),'all 24 interpolate between timer ticks');
-      const stalled=chain.map(c=>c.center()), catAt=cLayer.presentationLayer().position();
-      j.stall(.32);
-      assert(chain.every((c,i)=>Math.hypot(c.center()[0]-stalled[i][0],c.center()[1]-stalled[i][1])>4),'all 24 move during a 320ms JS stall');
-      const catAfter=cLayer.presentationLayer().position();
-      assert(Math.hypot(catAt[0]-catAfter[0],catAt[1]-catAfter[1])>8,'the cat keeps moving during the same stall');
-      const sameChain=chain.slice(); dense[0].under.setAlpha_(.8); physics.rescan(); j.advance(.45);
-      assert.deepEqual(copies.filter(c=>c.superview()),sameChain,'rescan keeps and does not regather the active chain');
-      assert.equal(dense[0].under.alpha(),0,'a system redraw does not leave a duplicate icon behind');
-      prefs.followIcons=false; j.change();
-      assert.equal(dense[0].under.alpha(),.8,'restore the most recent system opacity');
-      assert(chain.every(c=>!c.superview()&&!c.followerCurve()),'remove all native animations on disable');
-    }
-    prefs.followIcons=true; prefs.moods=true; prefs.mode='Patrol'; j.change();
-    j.advance(1.4); assert(copies.some(c=>c.superview()),'parade active before swipe');
-    movingPage=true; j.advance(.15);
-    assert(copies.every(c=>!c.superview()),'no clones interfere with page flip');
-    const swipeScans=iconScans, stillRoaming=Array.from(physics.xy());
-    movingPage=false; coastingPage=true; j.advance(.4);
-    assert.equal(iconScans,swipeScans,'no icon scan while page decelerates');
-    assert.notDeepEqual(Array.from(physics.xy()),stillRoaming,'cat keeps moving independently');
-    coastingPage=false; j.advance(1.4);
-    assert(copies.some(c=>c.superview()) && iconScans>swipeScans,'parade reattaches after paging settles');
-    for (let i=0;i<36;i++) {
-      const before=Array.from(physics.xy()); j.advance(.2);
-      assert.equal(physics.state(),'walk','no idle or dash transition during following');
-      assert(Math.hypot(physics.xy()[0]-before[0],physics.xy()[1]-before[1])>1,'no halt in roaming');
-    }
+    dockIcon.icon.superview=()=>dock;
+    showDock=true; hiddenPage=true; iconPool=[near.icon,folder.icon,ghost.icon,dockIcon.icon]; folderPool=[folder.icon];
+    physics.rescan(); j.advance(.2);
+    assert.equal(physics.targets().length,3,'visible apps and folders including Dock icons, no hidden or duplicate icons');
+    assert.equal(near.under.alpha(),1,'icon artwork is never hidden');
     {
-    prefs.dock=false; prefs.followIcons=false; prefs.tap=false; prefs.mode='Patrol'; j.change(); j.advance(.1);
+    prefs.dock=false; prefs.followIcons=true; prefs.tap=false; prefs.mode='Patrol'; j.change(); j.advance(.1);
+    assert.equal(near.under.alpha(),1,'the obsolete parade preference does not hide icons');
     const view=root.children()[0].children()[0];
     const shown=()=>Array.from(compositor ? cLayer.presentationLayer().position() : view.center());
     const start=shown();
@@ -337,14 +224,42 @@ function testCat(mode, compositor = false, effects = false) {
     touchAt(1,[fingerPos[0]+12,fingerPos[1]-105]); assert.equal(physics.state(),'grab');
     touchAt(3,fingerPos); assert.equal(physics.state(),'jump','release returns to Dock in a jump');
     wait('dockRest'); assert.equal(physics.xy()[1],dockY);
+    prefs.dock=false; prefs.count=99; j.change(); j.advance(.9);
+    const cats=physics.others(); assert.equal(cats.length,9,'hard limit: ten cats including the original');
+    const track=()=>cats.map(c=>Array.from(physics.extraPoint(c,j.clock())).join('/'));
+    const starts=track(); assert.equal(new Set(starts).size,9,'cats are individually positioned');
+    j.advance(.23); assert(track().every((p,i)=>p!==starts[i]),'all extras roam independently');
+    if (compositor) assert(cats.every(c=>c.view.followerCurve()),'every roaming cat has its own native animation');
+    const pick=cats.find(c=>{const p=physics.extraPoint(c,j.clock());return cats.every(other=>other===c||Math.hypot(...Array.from(physics.extraPoint(other,j.clock()),(n,i)=>n-p[i]))>37)&&Math.hypot(...Array.from(shown(),(n,i)=>n-p[i]))>40;});
+    assert(pick,'an extra cat can be selected by its current screen position');
+    const p=Array.from(physics.extraPoint(pick,j.clock())), ledge=[132,232];
+    touchAt(0,p); touchAt(1,ledge); touchAt(3,ledge); j.advance(.35);
+    assert(pick.seat && pick.seat.icon===folder.icon,'dragging a second cat onto a folder works');
+    assert.deepEqual(Array.from(physics.extraPoint(pick,j.clock())),[132,260-64*.465]);
+    assert(physics.state()!=='seated','dragging a second cat does not pin the primary');
+    prefs.count=0; j.change(); j.advance(.12); assert.equal(cats.length,0,'hard minimum: the original cat remains');
+    assert(!pick.view.superview() && !pick.view.followerCurve(),'reducing count removes views and their animations');
+    let from=shown(); touchAt(0,from); touchAt(1,[52,232]); touchAt(3,[52,232]); j.advance(.36);
+    assert.equal(physics.state(),'seated','primary lands on an app');
+    assert.deepEqual(shown(),[52,260-64*.465]);
+    prefs.dock=true; j.change(); j.advance(.35); assert.equal(physics.state(),'seated','a deliberate drop overrides Dock mode');
+    from=shown(); touchAt(0,from); touchAt(1,[132,232]); touchAt(3,[132,232]); j.advance(.4);
+    assert.equal(physics.state(),'seated'); assert.deepEqual(shown(),[132,260-64*.465]);
+    folderPool=[]; iconPool=[near.icon,dockIcon.icon]; physics.rescan(); j.advance(.24);
+    assert.notEqual(physics.state(),'seated','removed folder releases a perched cat safely');
+    prefs.dock=false; j.change(); j.advance(.2);
+    from=shown(); touchAt(0,from); touchAt(1,[52,232]); touchAt(3,[52,232]); j.advance(.24);
+    assert.equal(physics.state(),'seated'); movingPage=true; j.advance(.16);
+    assert.equal(physics.state(),'walk','a perched cat detaches at page transition');
+    movingPage=false;
     }
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false);
-    assert.equal(label.alpha(),.7); assert.equal(folderLabel.alpha(),1); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
+    assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
     return;
   }
   j.advance(.45); assert(points.length); assert(j.lines.some(l=>l.includes('overlay ready')));
-  if (mode==='Patrol') { assert(near.under.children().some(o=>o.alpha()>0)); assert.equal(far.under.children().length,0); }
+  if (mode==='Patrol') { assert(near.under.children().some(o=>o.alpha()>0),JSON.stringify(j.lines)); assert.equal(far.under.children().length,0); }
   j.advance(6); assert(new Set(drawn).size>=3);
   assert(points.every(([x,y])=>x>=31.999&&x<=358.001&&y>=31.999&&y<=812.001));
   const positions = compositor ? curves.map(c=>c.p[0]) : points;
@@ -382,6 +297,8 @@ for (const [key,min,max] of [['speed',20,800],['gait',2,24],['scale',30,350],['r
 assert(!packages[0].prefs.some(p=>p.key==='paws'));
 assert(!packages[0].script.includes('paw-'));
 for (const compositor of [false,true]) testCat('Patrol', compositor, true);
-assert.equal(packages[0].prefs.find(p=>p.key==='followIcons').default,false);
+assert(!packages[0].prefs.some(p=>p.key==='followIcons'));
+assert.equal(packages[0].prefs.find(p=>p.key==='dock').title,'Dock mode');
+const count=packages[0].prefs.find(p=>p.key==='count'); assert.deepEqual([count.min,count.max,count.step,count.default],[1,10,1,1]);
 assert.deepEqual(packages[0].prefs.filter(p=>p.kind==='note').map(p=>p.key),[]);
-console.log('Tilcayo 1.0: package integrity, movement, late/sparse Dock parkour and sleep, icon snake, folders, label restoration, spacing, throttling and speed guard OK');
+console.log('Tilcayo 1.0: package integrity, movement, late/sparse Dock parkour and sleep, ten independent cats, drop onto icons and folders, page transition and cleanup OK');

@@ -4,23 +4,26 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "Pick up a playful Home Screen cat, watch it flip and nap on the Dock, or let apps and folders parade behind it.",
+  "description": "Meet up to ten Home Screen cats. Pick them up, set them on icons, or watch them roam and do Dock parkour.",
   "prefs": [
     {
       "key": "dock",
-      "title": "Dock show · acrobatics, parkour & naps",
+      "title": "Dock mode",
       "kind": "switch",
       "default": true
     },
     {
-      "key": "followIcons",
-      "title": "Icon parade · apps & folders follow",
-      "kind": "switch",
-      "default": false
+      "key": "count",
+      "title": "Number of Tilcayos",
+      "kind": "slider",
+      "min": 1,
+      "max": 10,
+      "step": 1,
+      "default": 1
     },
     {
       "key": "mode",
-      "title": "Roaming route",
+      "title": "Walking pattern",
       "kind": "choice",
       "options": [
         "Patrol",
@@ -32,7 +35,7 @@
     },
     {
       "key": "speed",
-      "title": "Travel speed (pt/s)",
+      "title": "Movement speed (pt/s)",
       "kind": "slider",
       "min": 20,
       "max": 800,
@@ -41,7 +44,7 @@
     },
     {
       "key": "gait",
-      "title": "Stride animation (frames/s)",
+      "title": "Walk animation (frames/s)",
       "kind": "slider",
       "min": 2,
       "max": 24,
@@ -50,31 +53,31 @@
     },
     {
       "key": "moods",
-      "title": "Solo roaming · stretch & sprint",
+      "title": "Stretch and sprint while roaming",
       "kind": "switch",
       "default": true
     },
     {
       "key": "tap",
-      "title": "Tap the cat to react or wake it",
+      "title": "Tap to play or wake up",
       "kind": "switch",
       "default": true
     },
     {
       "key": "drag",
-      "title": "Pick up and drag the cat",
+      "title": "Drag and perch on icons",
       "kind": "switch",
       "default": true
     },
     {
       "key": "corner",
-      "title": "DVD · hop on a corner hit",
+      "title": "Hop when hitting a corner (DVD)",
       "kind": "switch",
       "default": true
     },
     {
       "key": "scale",
-      "title": "Cat size (%)",
+      "title": "Tilcayo size (%)",
       "kind": "slider",
       "min": 30,
       "max": 350,
@@ -83,13 +86,13 @@
     },
     {
       "key": "shade",
-      "title": "Darken nearby icon corners",
+      "title": "Shade nearby icon corners",
       "kind": "switch",
       "default": true
     },
     {
       "key": "radius",
-      "title": "Shadow reach (pt)",
+      "title": "Icon shadow radius (pt)",
       "kind": "slider",
       "min": 45,
       "max": 240,

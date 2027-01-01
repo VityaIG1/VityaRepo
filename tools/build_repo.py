@@ -72,15 +72,6 @@ for name in sorted(os.listdir(tweaks)) if os.path.isdir(tweaks) else []:
                 die(f'{name}: {key}.png must be a PNG of at most 16 KiB')
             art[key] = base64.b64encode(png).decode('ascii')
         body['script'] = body['script'].replace(token, json.dumps(art, separators=(',', ':')))
-    if p['id'] == 'com.vityaig1.welcomelabel':
-        slot = '/* WELCOME_ART */ {}'
-        if body['script'].count(slot) != 1:
-            die(f'{name}: expected one badge placeholder')
-        with open(os.path.join(d, 'badge.png'), 'rb') as f:
-            badge = f.read(24577)
-        if not badge.startswith(b'\x89PNG\r\n\x1a\n') or len(badge) > 24576:
-            die(f'{name}: badge.png must be a PNG of at most 24 KiB')
-        body['script'] = body['script'].replace(slot, json.dumps({'badge': base64.b64encode(badge).decode('ascii')}, separators=(',', ':')))
     data = json.dumps(body, ensure_ascii=False, indent=1).encode('utf-8')
     rel = f'packages/{p["id"]}-{p["version"]}.json'
     with open(os.path.join(OUT, rel), 'wb') as f:

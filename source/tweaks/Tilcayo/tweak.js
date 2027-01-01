@@ -17,12 +17,7 @@
   let layer, keyframeClass, valueClass, nativeMotion = false, pathAt = -Infinity, shadeAt = -Infinity;
   let x = 0, y = 0, dx = 1, dy = 0, turnAt = 0, lane = 0, phase = 0, seed = 0x544c4359;
 
-  const SNAKE_LIMIT = 700, SNAKE_SCAN = 1400, SNAKE_SCALE = .75;
-  const SNAKE_REFRESH = 220, SNAKE_STEP = .08, SNAKE_SAMPLES = 9, SNAKE_KEY = 'Tilcayo.follower';
-  let snake = [], snakePending = [], snakePath = [], snakeGap = 0, snakeHead = 0;
-  let snakeAt = -Infinity, snakeBottom = 0, snakeBroken = false, snakeReport = '', snakeEligible = 0;
-  let snakeQueueAt = -Infinity, sharedMotion = null, patrolArc = null;
-  const drivesSnake = c => !!c && c.followIcons && !c.dock && c.speed < SNAKE_LIMIT;
+  let extras = [], extraGrab = null, manualSeat = null, landingIcons = [];
 
   let obstacles = [], perches = [], route = [], routeI = 0, routeAt = 0, dock = null, dockAt = -Infinity;
   let state = 'walk', stateAt = 0, until = 0, nextMood = 0, jumpAt = -Infinity;
@@ -36,7 +31,7 @@
   const mix = (a, b, t) => a + (b-a)*t;
   const ease = t => { t = clamp(t, 0, 1); return t*t*(3-2*t); };
   const napping = () => state === 'doze' || state === 'sleep' || state === 'wake';
-  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'dockReady' || state === 'flip' || state === 'perch' || state === 'dockPlay' || state === 'stretch' || state === 'grab';
+  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'dockReady' || state === 'flip' || state === 'perch' || state === 'dockPlay' || state === 'stretch' || state === 'grab' || state === 'seated';
   const flag = (key, fallback = true) => {
     const value = textPref(key);
     return value ? !/^(false|0|no|off)$/i.test(value) : fallback;
@@ -55,7 +50,7 @@
     const mode = MODES.find(m => m.toLowerCase() === raw) || (/^[0-3]$/.test(raw) ? MODES[Number(raw)] : 'Patrol');
     const next = { mode, speed: option('speed', 80, 20, 800), gait: option('gait', 8, 2, 24),
       scale: option('scale', 100, 30, 350), shade: flag('shade'), radius: option('radius', 100, 45, 240),
-      moods: flag('moods'), dock: flag('dock'), followIcons: flag('followIcons', false), tap: flag('tap'), drag: flag('drag'), corner: flag('corner') };
+      moods: flag('moods'), dock: flag('dock'), count: Math.round(option('count', 1, 1, 10)), tap: flag('tap'), drag: flag('drag'), corner: flag('corner') };
     if (config && Object.keys(next).every(key => config[key] === next[key])) return false;
     if (!config || mode !== config.mode) {
       dx = x < ((points ? points[0] + points[1] : 0) / 2) ? 1 : -1;
@@ -64,20 +59,20 @@
     }
     if (!config || next.shade !== config.shade) clearIcons();
     if (!next.moods && (state === 'stretch' || state === 'dash')) stateTo('walk', Date.now(), 0);
-    if (!config || mode !== config.mode || drivesSnake(next) !== drivesSnake(config)) patrolArc = null;
-    if (drivesSnake(next) !== drivesSnake(config)) { clearIcons(); snakeReport = ''; }
-    if (next.followIcons && !next.dock && next.speed >= SNAKE_LIMIT &&
-        (!config || !config.followIcons || config.dock || config.speed < SNAKE_LIMIT))
-      log('Tilcayo: icon snake paused at movement speed', next.speed);
-    snakeBroken = false;
     if (!config || next.dock !== config.dock) {
       clearIcons(); dockAt = -Infinity; jumpAt = -Infinity;
-      if (!grabbed) resetDock(Date.now(), next.dock);
+      if (!grabbed && !manualSeat) resetDock(Date.now(), next.dock);
+      if (config) {
+        for (const e of extras) if (e !== extraGrab && !e.seat && e.p) {
+          e.p=extraPoint(e,Date.now()); e.motion=null; e.wait=0; stopExtraPath(e); e.view.setCenter_(e.p);
+          if (next.dock) e.p=null;
+        }
+      }
     }
-    config = next; sharedMotion = null;
+    config = next;
     if (grabbed && !next.drag) releaseGrab(Date.now(), true);
-    if (drivesSnake(next) && (state === 'stretch' || state === 'dash')) stateTo('walk',Date.now(),0);
-    pathAt = shadeAt = snakeAt = -Infinity;
+    if (extraGrab && !next.drag) { releaseExtra(Date.now(),true); touch=null; }
+    pathAt = shadeAt = -Infinity;
     failures = 0; shadeBroken = false;
     return true;
   }
@@ -92,7 +87,7 @@
     return images[name];
   }
   function clearIcons() {
-    stopSnake();
+    landingIcons = [];
     for (const entry of new Set([...entries, ...(scan ? scan.fresh : [])])) if (entry.shade) entry.shade.removeFromSuperview();
     entries = [];
     scan = null;
@@ -105,8 +100,10 @@
     if (overlay) overlay.setHidden_(true);
     if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
     pathAt = shadeAt = -Infinity;
-    if (entries.length || scan || perches.length || snake.length || snakePending.length) clearIcons();
+    if (entries.length || scan || perches.length || landingIcons.length) clearIcons();
     if (bedView) hideSleep();
+    const now=Date.now(); leaveSeat(now); resetExtras(now);
+    if (grabbed) resetDock(now,config.dock);
     touch = grabbed = null; dragTilt = turnLean = 0; dropAt = -Infinity; dockAt = -Infinity;
     pager = null; pagerAt = pagerCheckAt = -Infinity; pageMoving = false;
     if (config && config.dock) resetDock(Date.now(), true);
@@ -200,9 +197,9 @@
     return seed / 4294967296;
   }
   function resetRoute() { route = []; routeI = 0; routeAt = 0; }
-  function visible(view, moved = false) {
+  function visible(view) {
     for (let v = view, depth = 0; v && depth < 24; depth++) {
-      if ((has(v, 'isHidden') && v.isHidden()) || ((!moved || depth) && has(v, 'alpha') && Number(v.alpha()) <= .01)) return false;
+      if ((has(v, 'isHidden') && v.isHidden()) || (has(v, 'alpha') && Number(v.alpha()) <= .01)) return false;
       v = has(v, 'superview') ? v.superview() : null;
     }
     return true;
@@ -357,10 +354,8 @@
     }
   }
   function mood(now) {
-    if (grabbed) return;
+    if (grabbed || manualSeat) return;
     if (config.dock) { dockMood(now); return; }
-    // The followers require a continuously moving head. Keep idle tricks for solo mode.
-    if (drivesSnake(config) && !snakeBroken) return;
     if (state !== 'walk' && now >= until) {
       const dash = state === 'stretch' && until-stateAt === 420;
       stateTo(dash ? 'dash' : 'walk', now, dash ? 1050 : 0);
@@ -443,8 +438,8 @@
     if (route.length && routeI < route.length) return;
     if (now < routeAt) return;
     if (iconScanned !== null && !scan) route = planPath([x,y], null, points, obstacles, clamp(size*.22,5,20));
-    routeI = 0; routeAt = now + (drivesSnake(config) ? (route.length ? 0 : 160) : 450);
-    if (!drivesSnake(config)) pathAt = -Infinity;
+    routeI = 0; routeAt = now + 450;
+    pathAt = -Infinity;
   }
   function follow(distance) {
     while (distance > 0.01 && routeI < route.length) {
@@ -462,36 +457,6 @@
     const b = ((dy > 0 ? bottom-y : y-top)/Math.abs(dy))*norm;
     return a >= 0 && b >= 0 && Math.max(a,b) <= distance + .001 && Math.abs(a-b) <= 2;
   }
-  function paradePatrol(distance) {
-    const [left,right,top,bottom] = points;
-    const row = i => top+(bottom-top)*[.33,.55,.73,.55][i];
-    for (let n=0;n<4 && distance>.001;n++) {
-      if (patrolArc) {
-        const a = patrolArc, end = Math.PI*a.radius, travel = Math.min(distance,end-a.travel);
-        const at = a.travel+travel, t = at/a.radius;
-        x = a.x+a.dir*a.radius*Math.sin(t);
-        y = mix(a.y,a.next,(1-Math.cos(t))/2);
-        dx = t<Math.PI*.5 ? a.dir : -a.dir;
-        distance -= travel;
-        if (at>=end-.001) { patrolArc = null; lane = (lane+1)%4; }
-        else patrolArc = {...a,travel:at};
-        continue;
-      }
-      const dir = dx<0 ? -1 : 1, next = row((lane+1)%4);
-      const radius = Math.min(Math.abs(next-row(lane))*.5,(right-left)*.27,62);
-      if (radius<9) { [x,dx] = bounce(x+dir*distance,dir,left,right); return; }
-      const edge = dir>0 ? right-radius : left+radius;
-      const remaining = Math.max(0,(edge-x)*dir), travel = Math.min(distance,remaining);
-      x += dir*travel;
-      y += clamp(row(lane)-y,-travel*.55,travel*.55);
-      distance -= travel;
-      if (remaining-travel<.001) {
-        const actualRadius = Math.max(0,Math.min(radius,dir>0?right-x:x-left));
-        if (actualRadius<9) { dx=-dir; lane=(lane+1)%4; }
-        else patrolArc = {x,y,next,dir,radius:actualRadius,travel:0};
-      }
-    }
-  }
   function move(dt, now, predict) {
     const [left, right, top, bottom] = points;
     if (state === 'jump' && air) {
@@ -502,15 +467,12 @@
     if (config.dock || still()) return;
     let distance = dt * config.speed * (state === 'dash' ? 1.75 : 1);
     if (config.mode === 'Aisles') {
-      distance = follow(distance);
-      if (!drivesSnake(config) || distance<=.01) return;
-      // At the end of an aisle keep coasting while the next route is prepared.
+      follow(distance); return;
     }
-    if (!predict && !drivesSnake(config) && config.mode === 'DVD' && config.corner && now - jumpAt > 600 && cornerTime(distance,left,right,top,bottom)) {
+    if (!predict && config.mode === 'DVD' && config.corner && now - jumpAt > 600 && cornerTime(distance,left,right,top,bottom)) {
       jumpAt = now; pathAt = -Infinity;
     }
     if (config.mode === 'Patrol') {
-      if (drivesSnake(config) && !snakeBroken) { paradePatrol(distance); return; }
       const last = dx;
       [x, dx] = bounce(x + dx * distance, dx, left, right);
       if (dx !== last) lane = (lane + 1) % 4;
@@ -548,23 +510,22 @@
     } catch (_) { return null; }
   }
   function cacheIcons(now) {
-    const active = drivesSnake(config) && !snakeBroken, dockMode = config.dock, identify = active || dockMode;
+    const dockMode = config.dock, identify = config.drag || dockMode;
     if (!scan) {
-      if (iconScanned !== null && now - iconScanned < (active ? SNAKE_SCAN : 1600)) return;
+      if (iconScanned !== null && now - iconScanned < (identify ? 1000 : 1600)) return;
       iconScanned = now;
-      const icons = iconViews('SBIconView',dockMode ? 176 : active ? 160 : 68);
+      const icons = iconViews('SBIconView',identify ? 176 : 68);
       const folders = identify ? iconViews('SBFolderIconView',32) : [];
       const list = folders.length ? icons.concat(folders) : icons;
       const base = identify ? dockPosition(now) : null;
-      scan = { list, window: host.window(), old: new Map(entries.map(e => [e.id, e])), fresh: [], boxes: [], ledges: [], ledgeIDs: new Set(), followers: new Map(),
-        moving: new Map(snake.map(e => [e.id,e])), base, bottom: active ? followerBottom(base) : 0,
+      scan = { list, window: host.window(), old: new Map(entries.map(e => [e.id, e])), fresh: [], boxes: [], ledges: [], ledgeIDs: new Set(), landingIDs: new Set(), landings: [], base,
         dockTypes: identify ? ['SBDockView','SBFloatingDockView'].map(optionalClass).filter(Boolean) : [],
         folderType: identify ? optionalClass('SBFolderIcon') : null, folderViewType: identify ? optionalClass('SBFolderIconView') : null,
-        appType: dockMode ? optionalClass('SBApplicationIcon') : null, i: 0 };
+        appType: identify ? optionalClass('SBApplicationIcon') : null, i: 0 };
     }
-    const { list, window, old, fresh, base, bottom, dockTypes } = scan;
-    const limit = Math.min(list.length,dockMode ? 208 : active ? 192 : 68);
-    const end = Math.min(limit,scan.i + (dockMode && preparingParkour() ? 12 : active ? 8 : 4));
+    const { list, window, old, fresh, base, dockTypes } = scan;
+    const limit = Math.min(list.length,identify ? 208 : 68);
+    const end = Math.min(limit,scan.i + (dockMode && preparingParkour() ? 12 : identify ? 8 : 4));
     while (scan.i < end) {
       const icon = list[scan.i++];
       if (!icon || !same(icon.window(), window) || !visible(icon)) continue;
@@ -575,26 +536,23 @@
       const art = isApp || isFolder;
       const under = (art && (readIconValue(icon, '_iconImageView') || (identify && readIconValue(icon, 'iconImageView')) ||
         (isFolder && (readIconValue(icon, 'folderIconImageView') || readIconValue(icon, '_folderIconImageView'))))) || (config.mode === 'Aisles' && icon);
-      if (dockMode && art && outsideDock(icon,base,dockTypes)) {
+      if (identify && art) {
         const r = dockIconRect(under) || dockIconRect(icon);
         if (r && r[0]+r[2]*.25 >= area[0] && r[0]+r[2]*.75 <= area[0]+area[2] && r[1]>=area[1] && r[1]<area[1]+area[3]) {
           const key = r.map(v=>Math.round(v/4)).join('/');
-          if (!scan.ledgeIDs.has(key)) { scan.ledgeIDs.add(key); scan.ledges.push(r); }
+          if (!scan.landingIDs.has(key)) { scan.landingIDs.add(key); scan.landings.push({icon,r}); }
+          if (dockMode && outsideDock(icon,base,dockTypes) && !scan.ledgeIDs.has(key)) { scan.ledgeIDs.add(key); scan.ledges.push(r); }
         }
       }
       if (!under || (dockMode && (!config.shade || shadeBroken))) continue;
       const id = art && under !== icon ? String(under.hash()) : '';
-      const moved = scan.moving.get(id);
-      if (under !== icon && !visible(under, moved && same(moved.under, under))) continue;
+      if (under !== icon && !visible(under)) continue;
       const b = under.bounds();
       if (!rect(b)) continue;
       const r = overlay.call('convertRect:fromView:', b, under);
       if (!rect(r) || r[0] + r[2] <= 0 || r[1] + r[3] <= 0 || r[0] >= area[2] || r[1] >= area[3]) continue;
       if (config.mode === 'Aisles') scan.boxes.push(r);
-      if (active && id && !scan.followers.has(id) && r[1]+r[3] <= bottom+1 && r[0] >= area[0]-1 && r[0]+r[2] <= area[0]+area[2]+1 && outsideDock(icon,base,dockTypes)) {
-        scan.followers.set(id,{id,icon,under,r,isFolder});
-      }
-      if (!isApp || active || !config.shade || shadeBroken) continue;
+      if (!isApp || !config.shade || shadeBroken) continue;
       const previous = old.get(id);
       const entry = previous && same(previous.under, under) ? previous : { id, under, opacity: 0 };
       const resized = !entry.bounds || b.some((value, i) => value !== entry.bounds[i]);
@@ -613,21 +571,19 @@
     entries = fresh;
     if (JSON.stringify(obstacles) !== JSON.stringify(scan.boxes)) {
       obstacles = scan.boxes;
-      if (state === 'walk' || state === 'dash') { resetRoute(); if (!active) pathAt = -Infinity; }
+      if (state === 'walk' || state === 'dash') { resetRoute(); pathAt = -Infinity; }
     }
     perches = scan.ledges;
-    if (dockMode) iconScanned = now;
-    const followers = scan.followers;
-    scan = null;
-    if (active) snakeWork(() => { snakeBottom = bottom; syncSnake(followers); });
+    if (identify) iconScanned = now;
+    landingIcons = scan.landings; scan = null;
+    if (manualSeat && !freshSeat(manualSeat)) leaveSeat(now);
+    for (const e of extras) if (e.seat && !freshSeat(e.seat)) {
+      e.p=extraPoint(e,now); e.seat=null; e.wait=now; stopExtraPath(e); e.view.setCenter_(e.p);
+    }
   }
   function readIconValue(object, selector) {
     try { return has(object, selector) ? object.call(selector) : null; }
     catch (_) { return null; }
-  }
-  function followerBottom(base) {
-    // No Dock lookup is required to run the effect. Reserve the bottom band anyway.
-    return base ? base.top : area[1]+area[3]-clamp(area[3]*.12,72,112);
   }
   function optionalClass(name) {
     try { return cls(name); } catch (_) { return null; }
@@ -643,287 +599,170 @@
     }
     return true;
   }
-  function restoreAlpha(view, alpha) {
-    try { if (Number(view.alpha()) === 0) view.setAlpha_(alpha); } catch (_) {}
+  // Icon artwork is only read for coordinates; no snapshots, labels or icon transforms.
+  function seatSpot(r) {
+    return [clamp(r[0]+r[2]/2,points[0],points[1]),clamp(r[1]-size*.465,points[2],points[3])];
   }
-  function removeFollower(e) {
-    restoreAlpha(e.under,e.alpha);
-    for (const [view,alpha] of e.labels) restoreAlpha(view,alpha);
-    try { if (e.layer && e.curve) e.layer.removeAnimationForKey_(SNAKE_KEY); } catch (_) {}
-    try { e.copy.removeFromSuperview(); } catch (_) {}
+  function findSeat(p) {
+    const candidates = scan ? landingIcons.concat(scan.landings) : landingIcons;
+    let hit = null, best = Infinity;
+    for (const item of candidates) {
+      const [l,t,w,h] = item.r, [cx,cy] = seatSpot(item.r);
+      if (!visible(item.icon) || p[0]<l-7 || p[0]>l+w+7 || p[1]<cy-Math.max(15,size*.23) || p[1]>t+h*.46) continue;
+      const score = Math.abs(p[0]-cx)+Math.abs(p[1]-cy)*.7;
+      if (score<best) { hit=item; best=score; }
+    }
+    return hit;
   }
-  function stopSnake() {
-    for (const e of snake) removeFollower(e);
-    snake = []; snakePending = []; snakePath = []; snakeGap = 0; snakeHead = 0;
-    snakeAt = snakeQueueAt = -Infinity; snakeEligible = 0;
+  function seatAt(seat,now) {
+    const t = clamp((now-seat.at)/200,0,1);
+    return [mix(seat.from[0],seat.spot[0],ease(t)),mix(seat.from[1],seat.spot[1],ease(t))];
   }
-  function snakeWork(fn) {
-    try { fn(); } catch (error) {
-      stopSnake(); snakeBroken = true; iconScanned = null;
-      log('Tilcayo: icon snake unavailable:', String(error));
+  function freshSeat(seat) {
+    const target=landingIcons.find(o=>same(o.icon,seat.icon));
+    if (!target) return false;
+    seat.spot=seatSpot(target.r); return true;
+  }
+  function leaveSeat(now) {
+    if (!manualSeat) return;
+    manualSeat=null;
+    resetDock(now,config.dock); nextMood=now+1100;
+  }
+  function stopExtraPath(e) {
+    if (e.layer && e.nativePath) {
+      try { e.layer.removeAnimationForKey_(PATH_KEY); } catch (_) {}
+      e.nativePath=false;
     }
   }
-  function hideLabels(e) {
-    const found = new Map(e.labels.map(v => [String(v[0].hash()),v]));
-    function hide(view) {
+  function resetExtras(now) {
+    for (const e of extras) {
+      stopExtraPath(e); e.seat=e.motion=null; e.hidden=true; e.view.setHidden_(true);
+      e.wait=now+100+e.id*105;
+    }
+    if (touch && touch.extra) touch=null;
+    extraGrab=null;
+  }
+  function syncExtras(now) {
+    const wanted=config.count-1;
+    while (extras.length>wanted) {
+      const e=extras.pop(); stopExtraPath(e); e.view.removeFromSuperview();
+      if (extraGrab===e) extraGrab=null;
+      if (touch && touch.extra===e) touch=null;
+    }
+    while (extras.length<wanted) {
+      const id=extras.length+1, view=cls('UIImageView').alloc().initWithImage_(image('walk-0'));
+      view.setUserInteractionEnabled_(false); view.setContentMode_(1); view.setHidden_(true);
+      const e={id,view,frame:'walk-0',size:0,hidden:true,step:0,wait:now+id*110,p:null,turn:0,paint:-Infinity};
       try {
-        if (!view || same(view,e.icon) || same(view,e.under) || !has(view,'alpha') || !has(view,'setAlpha:')) return false;
-        const id=String(view.hash()), alpha=Number(view.alpha());
-        if (alpha > .01) { found.set(id,[view,alpha]); e.labels = [...found.values()]; view.setAlpha_(0); }
-        return found.has(id);
-      } catch (_) { return false; }
+        const l=view.layer();
+        if (nativeMotion && has(l,'addAnimation:forKey:') && has(l,'removeAnimationForKey:')) e.layer=l;
+      } catch (_) {}
+      overlay.addSubview_(view); extras.push(e);
     }
-    let matched = false;
-    for (const name of ['labelView','_labelView','iconLabelView','_iconLabelView','labelImageView','_labelImageView','iconLabelImageView','_iconLabelImageView'])
-      matched = hide(readIconValue(e.icon,name)) || matched;
-    if (matched) return;
-    const types = ['SBIconLabelView','SBIconLegibilityLabelView','SBIconLabelImageView','UILabel'].map(optionalClass).filter(Boolean);
-    const queue = [e.icon];
-    for (let i=0; i<queue.length && i<20; i++) {
-      const children = readIconValue(queue[i],'subviews');
-      if (!children) continue;
-      const count = Array.isArray(children) ? children.length : Number(readIconValue(children,'count'));
-      for (let j=0; j<Math.min(12,count) && queue.length<20; j++) {
-        const child = Array.isArray(children) ? children[j] : children.objectAtIndex_(j);
-        if (!child || same(child,e.under)) continue;
-        if (types.some(type=>kindOf(child,type))) hide(child);
-        else queue.push(child);
-      }
+    for (const e of extras) if (e.size!==size) {
+      e.size=size; e.view.setBounds_([0,0,size,size]); e.motion=null; stopExtraPath(e);
+      if (e.p) e.p=[clamp(e.p[0],points[0],points[1]),clamp(e.p[1],points[2],points[3])];
+      if (e.seat) { const target=landingIcons.find(o=>same(o.icon,e.seat.icon)); if (target) e.seat.spot=seatSpot(target.r); }
     }
   }
-  function iconCopy(e) {
-    // Folder previews are a hierarchy of mini-icons; copy the whole image view.
-    const snapshotView = () => {
-      try { return has(e.under,'snapshotViewAfterScreenUpdates:') && e.under.snapshotViewAfterScreenUpdates_(false); }
-      catch (_) { return null; }
-    };
-    if (e.isFolder) { const preview = snapshotView(); if (preview) return preview; }
-    // Icon images can be backed by a layer that UIKit's snapshot view does not capture.
-    for (const [object, selectors] of [[e.under,['displayedImage','contentsImage','image','snapshot']], [e.icon,['iconImageSnapshot']]]) {
-      for (const selector of selectors) {
-        const art = readIconValue(object, selector);
-        if (!art) continue;
-        try {
-          const copy = cls('UIImageView').alloc().initWithImage_(art);
-          if (copy) return copy;
-        } catch (_) {}
-      }
-    }
-    return e.isFolder ? null : snapshotView();
+  function extraPoint(e,now) {
+    if (e.seat) return seatAt(e.seat,now);
+    const m=e.motion;
+    if (!m) return e.p;
+    const t=clamp((now-m.at)/m.ms,0,1), u=m.hop ? ease(t) : t;
+    return [mix(m.from[0],m.to[0],u),Math.max(points[2],mix(m.from[1],m.to[1],u)-(m.hop ? Math.sin(Math.PI*t)*m.hop : 0))];
   }
-  function snapshot(e) {
-    if (!visible(e.icon) || !has(e.under,'alpha') || !has(e.under,'setAlpha:')) return null;
-    const alpha = Number(e.under.alpha());
-    if (!(alpha > .01)) return null;
-    const copy = iconCopy(e);
-    if (!copy) return null;
-    const [left,top,fullW,fullH] = e.r, p = [left+fullW/2, top+fullH/2];
-    const w = fullW*SNAKE_SCALE, h = fullH*SNAKE_SCALE;
-    const follower = { ...e, copy, p, origin:p, alpha, w, h, joined:null, slot:null, curve:null, labels:[] };
+  function animateExtra(e,now) {
+    stopExtraPath(e);
+    if (!e.layer || !e.motion && !e.seat) return;
     try {
-      copy.setUserInteractionEnabled_(false);
-      copy.setAccessibilityElementsHidden_(true);
-      if (has(copy,'setContentMode:')) copy.setContentMode_(1);
-      copy.setFrame_([p[0]-w/2,p[1]-h/2,w,h]);
-      overlay.insertSubview_belowSubview_(copy,cat);
-      if (nativeMotion) {
-        try {
-          const l = copy.layer();
-          if (has(l,'addAnimation:forKey:') && has(l,'removeAnimationForKey:')) follower.layer = l;
-        } catch (_) {}
-      }
-      e.under.setAlpha_(0);
-      hideLabels(follower);
-      return follower;
-    } catch (_) { removeFollower(follower); return null; }
+      const ms=e.seat ? 200 : e.motion.ms;
+      const values=Array.from({length:13},(_,i)=>valueClass.valueWithCGPoint_(extraPoint(e,now+ms*i/12)));
+      const curve=keyframeClass.animationWithKeyPath_('position');
+      curve.setValues_(values); curve.setCalculationMode_('linear'); curve.setDuration_(ms/1000);
+      curve.setRemovedOnCompletion_(false); curve.setFillMode_('forwards');
+      e.view.setCenter_(extraPoint(e,now+ms)); e.layer.addAnimation_forKey_(curve,PATH_KEY); e.nativePath=true;
+    } catch (_) { e.layer=null; e.view.setCenter_(extraPoint(e,now)); }
   }
-  function snakePoint() {
-    const inset = snakeGap/2;
-    return [clamp(x,area[0]+inset,area[0]+area[2]-inset),clamp(y,area[1]+inset,snakeBottom-inset)];
+  function extraDock(e) {
+    return [mix(dock.left,dock.right,((e.id*7+e.step*3)%17)/16),dock.y];
   }
-  // Seed a virtual trail across the grid once; later icon scans never restart it.
-  function seedSnake() {
-    const inset = snakeGap/2, left = area[0]+inset, right = area[0]+area[2]-inset;
-    const top = area[1]+inset, bottom = Math.max(top,snakeBottom-inset);
-    const head = snakePoint(), trail = [[head,0]];
-    const add = p => {
-      const [last,d] = trail.at(-1), length = gap(p,last);
-      if (length>.01) trail.push([p,d-length]);
-    };
-    const backward = dx>=0 ? left : right;
-    let side = Math.abs(head[0]-backward) >= snakeGap ? backward : (backward===left ? right : left);
-    let row = head[1], vertical = row-top > bottom-row ? -1 : 1, wrapped = false;
-    add([side,row]);
-    for (let i=0; i<snake.length+2 && -trail.at(-1)[1] < snakeGap*(snake.length+5)+size; i++) {
-      let next = clamp(row+vertical*(snakeGap+3),top,bottom);
-      if (Math.abs(next-row)<snakeGap*.7) {
-        // Cross to unused rows on the other side instead of doubling back on the same row.
-        if (wrapped) break;
-        wrapped = true; vertical *= -1;
-        next = clamp(head[1]+vertical*(snakeGap+3),top,bottom);
-        if (Math.abs(next-head[1])<snakeGap*.7 || Math.abs(next-row)<.01) break;
+  function extraMove(e,now) {
+    const from=e.p.slice();
+    let to, hop=0, ms;
+    e.step++;
+    if (config.dock) {
+      const choices=ledges().filter(p=>gap(p,from)>24);
+      // Alternating Dock walks, two different perches, then a return to the Dock.
+      const show=e.step%6;
+      if (choices.length && (show===2 || show===3)) {
+        to=choices[(e.id*7+e.step*13)%choices.length]; hop=size*.42;
+      } else {
+        to=extraDock(e); if (Math.abs(from[1]-dock.y)>5) hop=size*.48;
       }
-      add([side,next]); side = side===left ? right : left;
-      add([side,next]); row = next;
+      ms=clamp(gap(from,to)*1000/(100+config.speed*.65)+(hop?250:100),350,1300);
+      if (show===5) e.wait=now+ms+900+e.id*60;
+    } else {
+      const [l,r,t,b]=points;
+      const angle=e.id*2.399963+e.step*1.7;
+      if (config.mode==='Patrol') {
+        const onRight=from[0]>(l+r)/2;
+        to=[onRight? l:r,mix(t,b,.22+.56*((e.id+e.step)%10)/9)];
+      } else if (config.mode==='Aisles') {
+        const goal=[mix(l,r,(1+Math.cos(angle))/2),mix(t,b,(1+Math.sin(angle))/2)];
+        to=planPath(from,goal,points,obstacles,Math.min(14,size*.18))[0] || goal;
+      } else {
+        const stride=clamp(config.speed*.9,36,Math.max(r-l,b-t)*1.4);
+        const a=config.mode==='DVD' ? (Math.PI/4+Math.PI/2*((e.id+e.step)%4)) : angle;
+        to=[bounce(from[0]+Math.cos(a)*stride,Math.cos(a),l,r)[0],bounce(from[1]+Math.sin(a)*stride,Math.sin(a),t,b)[0]];
+      }
+      ms=Math.max(120,gap(from,to)*1000/config.speed);
     }
-    snakePath = trail.reverse(); snakeHead = 0;
+    e.motion={at:now,ms,from,to,hop};
+    if (Math.abs(to[0]-from[0])>1) e.face=Math.sign(to[0]-from[0]);
+    animateExtra(e,now);
   }
-  function syncSnake(available) {
-    snakeEligible = available.size;
-    const count = snake.length;
-    snake = snake.filter(e => {
-      const f = available.get(e.id);
-      if (f && same(f.under,e.under) && same(f.icon,e.icon) && Math.abs(f.r[2]-e.r[2]) < .5 && Math.abs(f.r[3]-e.r[3]) < .5) {
-        const alpha = Number(e.under.alpha());
-        if (alpha>.01) { e.alpha = alpha; e.under.setAlpha_(0); hideLabels(e); }
-        available.delete(e.id); return true;
+  function drawExtras(now,scrolling) {
+    for (const e of extras) {
+      const held=e===extraGrab;
+      const hideNow=!held && (scrolling || config.dock && !dock);
+      if (e.hidden!==hideNow) { e.view.setHidden_(hideNow); e.hidden=hideNow; }
+      if (hideNow) continue;
+      if (!e.p) {
+        e.p=config.dock ? extraDock(e) : [mix(points[0],points[1],((e.id*7)%19)/18),mix(points[2],points[3],.19+((e.id*11)%19)/30)];
+        e.view.setCenter_(e.p);
       }
-      removeFollower(e); return false;
-    });
-    const ordered = [];
-    let cursor = snake.length ? snake[snake.length-1].origin : [x,y];
-    while (available.size) {
-      let best = null, dist = Infinity;
-      for (const e of available.values()) {
-        const a = cursor[0]-e.r[0]-e.r[2]/2, b = cursor[1]-e.r[1]-e.r[3]/2, d = a*a+b*b;
-        if (d < dist) { best = e; dist = d; }
+      if (!held && !e.seat) {
+        if (e.motion && now>=e.motion.at+e.motion.ms) { e.p=e.motion.to; e.motion=null; }
+        if (!e.motion && now>=e.wait) extraMove(e,now);
       }
-      available.delete(best.id); ordered.push(best);
-      cursor = [best.r[0]+best.r[2]/2,best.r[1]+best.r[3]/2];
-    }
-    snakePending = ordered;
-    if (count !== snake.length) snakeAt = -Infinity;
-    if (!ordered.length) reportSnake();
-  }
-  function reportSnake() {
-    const report = `${snake.length} moving / ${snakeEligible} eligible`;
-    if (report !== snakeReport) { snakeReport = report; log('Tilcayo: icon snake', report); }
-  }
-  function slotAt(e, at) {
-    const slot = e.slot;
-    return mix(slot.from,slot.to,ease((at-slot.at)/520));
-  }
-  function snakeTargets(history, traveled, at) {
-    const result = [];
-    let j = history.length-1;
-    // Fixed distance slots: no extra offset that appears/disappears at a turn.
-    for (const e of snake) {
-      const target = traveled-slotAt(e,at);
-      while (j > snakeHead && history[j][1] > target) j--;
-      while (j+1 < history.length && history[j+1][1] < target) j++;
-      const [a,d] = history[j], [b,end] = history[j+1] || history[j];
-      const t = clamp((target-d)/Math.max(.001,end-d),0,1);
-      const u = ease((at-e.joined)/650);
-      result.push([
-        clamp(mix(e.origin[0],mix(a[0],b[0],t),u),area[0]+e.w/2,area[0]+area[2]-e.w/2),
-        clamp(mix(e.origin[1],mix(a[1],b[1],t),u),area[1]+e.h/2,snakeBottom-e.h/2),
-      ]);
-    }
-    return result;
-  }
-  function motionFrames(now) {
-    if (sharedMotion && sharedMotion.now===now) return sharedMotion.frames;
-    const saved = [x,y,dx,dy,phase,lane,turnAt,seed,routeI,patrolArc], frames = [];
-    try {
-      for (let k=0;k<=SNAKE_SAMPLES;k++) {
-        const at = now+k*SNAKE_STEP*1000;
-        if (k) for (let sub=1;sub<=4;sub++) advance(SNAKE_STEP/4,at-(4-sub)*SNAKE_STEP*250,true);
-        frames.push({at,cat:center(at),foot:snakePoint()});
-      }
-    } finally { [x,y,dx,dy,phase,lane,turnAt,seed,routeI,patrolArc] = saved; }
-    sharedMotion = {now,frames};
-    return frames;
-  }
-  function renderSnake(now) {
-    const native = nativeMotion && snake.some(e=>e.layer);
-    const animate = native && now-snakeAt >= SNAKE_REFRESH;
-    if (!animate && native && snake.every(e=>e.layer)) return;
-    if (animate) snakeAt = now;
-    const last = snakePath.at(-1), p = snakePoint(), mark = [p,last[1]+gap(p,last[0])];
-    const history = mark[1] > last[1] ? snakePath.concat([mark]) : snakePath.slice();
-    const samples = [snakeTargets(history,mark[1],now)];
-    if (animate) {
-      let traveled = mark[1], prior = mark[0];
-      for (const frame of motionFrames(now).slice(1)) {
-        const p = frame.foot; traveled += gap(p,prior);
-        history.push([p,traveled]); prior = p;
-        samples.push(snakeTargets(history,traveled,frame.at));
-      }
-    }
-    const values = new Map();
-    const pointValue = p => {
-      const key = p.map(v=>Math.round(v*2)).join('/');
-      if (!values.has(key)) values.set(key,valueClass.valueWithCGPoint_(p));
-      return values.get(key);
-    };
-    for (let i=0;i<snake.length;i++) {
-      const e = snake[i], to = samples[0][i];
-      if (native && e.layer) {
-        if (!animate) continue;
-        try {
-          const ps = samples.map(row=>row[i]);
-          if (e.curve) {
-            const at = clamp((now-e.curve.at)/(SNAKE_STEP*1000),0,SNAKE_SAMPLES);
-            const k = Math.floor(at), a = e.curve.ps[k], b = e.curve.ps[Math.min(k+1,SNAKE_SAMPLES)];
-            ps[0] = [mix(a[0],b[0],at-k),mix(a[1],b[1],at-k)];
-          } else ps[0] = e.p;
-          if (ps.every(p=>gap(p,ps[0])<.05)) continue;
-          const animation = keyframeClass.animationWithKeyPath_('position');
-          animation.setValues_(ps.map(pointValue));
-          animation.setCalculationMode_('linear');
-          animation.setDuration_(SNAKE_STEP*SNAKE_SAMPLES);
-          animation.setRemovedOnCompletion_(false);
-          animation.setFillMode_('forwards');
-          e.layer.addAnimation_forKey_(animation,SNAKE_KEY);
-          e.curve = {at:now,ps}; e.p = ps.at(-1);
-          continue;
-        } catch (_) {
-          try { e.layer.removeAnimationForKey_(SNAKE_KEY); } catch (_) {}
-          e.layer = e.curve = null;
-        }
-      }
-      if (e.curve) {
-        try { e.layer.removeAnimationForKey_(SNAKE_KEY); } catch (_) {}
-        e.curve = null; e.p = e.origin;
-      }
-      if (gap(e.p,to)>=.4) { e.copy.setCenter_(to); e.p = to; }
+      if (now-e.paint<32) continue;
+      e.paint=now;
+      if (!e.nativePath && (held || e.motion || e.seat)) e.view.setCenter_(extraPoint(e,now));
+      const m=e.motion, isWalking=!held && m && !m.hop;
+      const key=isWalking ? WALK[Math.floor((now-m.at)*config.gait/1000)%WALK.length] : WALK[0];
+      if (key!==e.frame) { e.view.setImage_(image(key)); e.frame=key; }
+      const t=m && m.hop ? Math.sin(Math.PI*clamp((now-m.at)/m.ms,0,1)) : 0;
+      const tilt=held ? e.turn*Math.exp(-Math.max(0,now-e.at-75)/100) : 0;
+      const sx=held ? .91 : 1+t*.16, sy=held ? 1.14 : 1-t*.11;
+      const dir=e.face||1, a=Math.cos(tilt), b=Math.sin(tilt);
+      const poseKey=[dir,Math.round(t*40),Math.round(tilt*100),held].join('/');
+      if (poseKey!==e.poseKey) { e.poseKey=poseKey; e.view.setTransform_([dir*sx*a,dir*sx*b,-sy*b,sy*a,0,0]); }
     }
   }
-  function moveSnake(now) {
-    if (snakePending.length && now-snakeQueueAt>=19) {
-      snakeQueueAt = now;
-      const next = snapshot(snakePending.shift());
-      if (next) snake.push(next);
-      if (!snakePending.length) {
-        for (const e of snake) if (e.joined===null) e.joined = now;
-        snakeAt = -Infinity; reportSnake();
-      }
-    }
-    if (!snake.length || snake[0].joined===null) return;
-    // Keep previously attached icons moving while a later scan is adding more.
-    const count = snake.findIndex(e=>e.joined===null);
-    for (let i=0;i<(count<0?snake.length:count);i++) {
-      const e = snake[i];
-      if (!e.slot) e.slot = {from:0,to:0,at:now};
-    }
-    const waiting = count<0 ? [] : snake.splice(count);
-    try {
-      const spacing = clamp(Math.max(...snake.map(e=>Math.max(e.w,e.h)))+3,22,68);
-      snakeGap = spacing;
-      for (let i=0;i<snake.length;i++) {
-        const e = snake[i], to = size*.36 + spacing*(i+.55);
-        if (!e.slot.to) e.slot = {from:to,to,at:now};
-        else if (e.slot.to!==to) e.slot = {from:slotAt(e,now),to,at:now};
-      }
-      if (!snakePath.length) seedSnake();
-      const p = snakePoint(), last = snakePath.at(-1), length = gap(p,last[0]);
-      const traveled = last[1]+length;
-      if (length>=1) snakePath.push([p,traveled]);
-      const trim = traveled - snakeGap*(snake.length+9)-size-160;
-      while (snakeHead+2<snakePath.length && snakePath[snakeHead+1][1]<trim) snakeHead++;
-      if (snakeHead>128) { snakePath = snakePath.slice(snakeHead); snakeHead = 0; }
-      renderSnake(now);
-    } finally { snake.push(...waiting); }
+  function carryExtra(e,p,now) {
+    e.turn=clamp((p[0]-e.last[0])/clamp(now-e.at,9,80)*1.35,-.54,.54);
+    e.last=p.slice(); e.at=now;
+    e.p=[clamp(p[0]+e.offset[0],points[0],points[1]),clamp(p[1]+e.offset[1],points[2],points[3])];
+    e.view.setCenter_(e.p);
+  }
+  function releaseExtra(now,cancelled) {
+    if (!extraGrab) return;
+    const e=extraGrab; extraGrab=null;
+    const pick=!cancelled && !suspendPageEffects(now) && findSeat(e.raw || e.p);
+    if (pick) { e.seat={icon:pick.icon,from:e.p.slice(),spot:seatSpot(pick.r),at:now}; animateExtra(e,now); }
+    else { e.wait=now; if (config.dock && dock) { e.step=3; extraMove(e,now); } }
+    e.raw=null;
   }
   function changeCorners(e, alpha) {
     if (!e.shade && alpha > 0) {
@@ -994,6 +833,7 @@
   function jumpPhase(now) { return clamp((now-stateAt)/Math.max(1,until-stateAt),0,1); }
   function jumpTravel(now) { return clamp((jumpPhase(now)-.15)/.70,0,1); }
   function center(now) {
+    if (manualSeat) return seatAt(manualSeat,now);
     if (state === 'jump' && air) {
       const t = jumpTravel(now);
       const arc = Math.sin(Math.PI*t)**(air.style===1?.72:1.22)*air.height;
@@ -1069,16 +909,13 @@
   }
   // Core Animation interpolates jump and walking positions on the display compositor.
   function drawPath(now) {
-    const saved = [x, y, dx, dy, phase, lane, turnAt, seed, routeI, patrolArc];
-    const following = drivesSnake(config) && !snakeBroken;
-    const positions = following ? motionFrames(now).map(frame=>frame.cat.slice()) : [center(now)];
-    if (!following) try {
-      for (let i = 1; i <= PATH_SAMPLES; i++) {
-        const at = now + i * PATH_STEP * 1000;
-        advance(PATH_STEP, at, true);
-        positions.push(center(at));
+    const saved = [x,y,dx,dy,phase,lane,turnAt,seed,routeI], positions=[center(now)];
+    try {
+      for (let i=1;i<=PATH_SAMPLES;i++) {
+        const at=now+i*PATH_STEP*1000;
+        advance(PATH_STEP,at,true); positions.push(center(at));
       }
-    } finally { [x, y, dx, dy, phase, lane, turnAt, seed, routeI, patrolArc] = saved; }
+    } finally { [x,y,dx,dy,phase,lane,turnAt,seed,routeI]=saved; }
     // Use the last composited position at handoff so a delayed timer cannot cause a jump.
     if (Number.isFinite(pathAt)) {
       try {
@@ -1093,7 +930,7 @@
       const curve = keyframeClass.animationWithKeyPath_('position');
       curve.setValues_(positions.map(p => valueClass.valueWithCGPoint_(p)));
       curve.setCalculationMode_('linear');
-      curve.setDuration_(following ? SNAKE_STEP*SNAKE_SAMPLES : PATH_STEP*PATH_SAMPLES);
+      curve.setDuration_(PATH_STEP*PATH_SAMPLES);
       curve.setRemovedOnCompletion_(false);
       curve.setFillMode_('forwards');
       layer.addAnimation_forKey_(curve, PATH_KEY);
@@ -1117,7 +954,13 @@
     } catch (_) { moving=false; }
     if (moving !== pageMoving) {
       pageMoving=moving;
-      if (moving) shadeWork(clearIcons);
+      if (moving) {
+        leaveSeat(now);
+        for (const e of extras) if (e.seat) {
+          e.p=extraPoint(e,now); e.seat=null; e.wait=now; stopExtraPath(e); e.view.setCenter_(e.p);
+        }
+        shadeWork(clearIcons);
+      }
       else shadeAt = -Infinity;
     }
     return pageMoving;
@@ -1125,7 +968,7 @@
   function step(now) {
     if (!points || !enabled || inApp) return;
     const scrolling = suspendPageEffects(now);
-    if (scrolling && config.dock && !grabbed) {
+    if (scrolling && config.dock && !grabbed && !extraGrab) {
       previous=now;
       if (!overlay.isHidden()) {
         overlay.setHidden_(true);
@@ -1136,8 +979,7 @@
       return;
     }
     // A slow bridge call does not change walking speed; subdivide to keep turns stable.
-    const following = drivesSnake(config) && !snakeBroken;
-    const dt = clamp((now - previous) / 1000, 0, following ? SNAKE_STEP*SNAKE_SAMPLES : PATH_STEP*PATH_SAMPLES);
+    const dt = clamp((now - previous) / 1000, 0, PATH_STEP*PATH_SAMPLES);
     previous = now;
     const leanDt = Math.max(0,Math.min(.12,dt));
     const tiltGoal = grabbed && now-grabbed.at < 100 ? grabbed.tilt : 0;
@@ -1152,19 +994,18 @@
       pathAt = -Infinity; return;
     }
     refreshRoute(now);
-    const n = Math.max(1, Math.ceil(dt / (following ? SNAKE_STEP/4 : PATH_STEP)));
+    const n = Math.max(1, Math.ceil(dt / PATH_STEP));
     for (let i = 1; i <= n; i++) advance(dt / n, now - dt * 1000 * (1 - i / n));
     if (!still() && state !== 'jump' && dx*oldDx<-.02) turnLean = -Math.sign(dx)*.27;
     turnLean *= Math.exp(-leanDt*10);
     const key = (still() || state === 'jump') ? WALK[0] : WALK[Math.floor(phase)], direction = grabbed ? grabbed.face : Math.abs(dx) < 0.06 ? (face || 1) : dx < 0 ? -1 : 1;
     if (key !== imageName) { cat.setImage_(image(key)); imageName = key; }
     pose(now,direction);
-    if (!grabbed && nativeMotion && (now - pathAt >= (following ? SNAKE_REFRESH : PATH_REFRESH) ||
-        following && now-snakeAt >= SNAKE_REFRESH && snake.some(e=>e.layer && e.joined!==null))) drawPath(now);
+    if (!grabbed && nativeMotion && now-pathAt>=PATH_REFRESH && (!manualSeat || now-manualSeat.at<450)) drawPath(now);
     if (!nativeMotion || grabbed) cat.setCenter_(center(now));
     drawSleep(now,direction);
-    if (!scrolling && following && (snake.length || snakePending.length)) snakeWork(() => moveSnake(now));
-    if (!scrolling && ((config.shade && !shadeBroken) || following || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
+    drawExtras(now,scrolling);
+    if (!scrolling && ((config.shade && !shadeBroken) || config.drag || config.dock || config.mode === 'Aisles') && now-shadeAt>=67) {
       shadeAt = now;
       shadeWork(() => cacheIcons(now));
       if (config.shade && !shadeBroken) shadeWork(() => {
@@ -1221,12 +1062,14 @@
       if (grabbed) releaseGrab(Date.now(),true);
       touch = null;
       if (config.dock) resetDock(Date.now(),true);
-      resetRoute(); patrolArc = null; dockAt = -Infinity;
+      leaveSeat(Date.now()); resetExtras(Date.now());
+      resetRoute(); dockAt = -Infinity;
     }
     if (!started) { started = true; x = points[0]; y = points[2] + (points[3] - points[2]) * 0.33; }
     x = clamp(x, points[0], points[1]); y = clamp(y, points[2], points[3]);
     if (!animation || changed || layout || reattach) {
       const now = Date.now();
+      syncExtras(now);
       previous = now;
       pathAt = -Infinity;
       shadeAt = !animation ? now : -Infinity;
@@ -1255,6 +1098,7 @@
     });
   });
   function react(now) {
+    if (manualSeat) return;
     if (napping()) {
       if (state !== 'wake') {
         const target = 1-sleepBlend(now);
@@ -1270,12 +1114,12 @@
       else if (state === 'perch') until = now;
       return;
     }
-    if (drivesSnake(config) && !snakeBroken) { jumpAt = now; return; }
     const stretch = state === 'stretch';
     stateTo(stretch ? 'stretch' : 'dash', now, stretch ? 420 : 1000);
     jumpAt = now;
   }
   function shownPosition(now) {
+    if (manualSeat) return seatAt(manualSeat,now);
     if (nativeMotion && Number.isFinite(pathAt)) {
       try {
         const shown = layer.presentationLayer(), pos = shown && shown.position();
@@ -1289,8 +1133,9 @@
     const vx = (p[0]-g.last[0])*1000/clamp(now-g.at,9,80);
     g.tilt = clamp(vx*.00135,-.54,.54);
     g.last = p.slice(); g.at = now;
-    x = clamp(p[0]+g.offset[0],points[0],points[1]);
-    y = clamp(p[1]+g.offset[1],points[2],points[3]);
+    g.raw=[p[0]+g.offset[0],p[1]+g.offset[1]];
+    x = clamp(g.raw[0],points[0],points[1]);
+    y = clamp(g.raw[1],points[2],points[3]);
     cat.setCenter_([x,y]);
   }
   function releaseGrab(now, cancelled) {
@@ -1299,7 +1144,12 @@
     if (!g) return;
     touch = null; dropAt = cancelled ? -Infinity : now;
     if (cancelled) dragTilt = 0;
-    patrolArc = null; sharedMotion = null; pathAt = -Infinity; previous = now;
+    pathAt = -Infinity; previous = now;
+    const pick=!cancelled && !suspendPageEffects(now) && findSeat(g.raw || [x,y]);
+    if (pick) {
+      manualSeat={icon:pick.icon,from:[x,y],spot:seatSpot(pick.r),at:now};
+      [x,y]=manualSeat.spot; stateTo('seated',now,0); return;
+    }
     if (config.dock && dockPosition(now)) {
       const landing = [clamp(x,dock.left,dock.right),dock.y];
       if (gap([x,y],landing)<8) dockSit(now,true);
@@ -1314,40 +1164,60 @@
     if (!enabled || !animation || !host || !same(window,host.window()) || !event || event.type() !== 0) return;
     if ((!config.tap && !config.drag) || overlay.isHidden()) return;
     const now = Date.now(), all = event.allTouches();
-    if (!all || all.count() !== 1) { releaseGrab(now,true); touch = null; return; }
+    if (!all || all.count() !== 1) { releaseGrab(now,true); releaseExtra(now,true); touch = null; return; }
     const finger = all.anyObject(), eventPhase = finger.phase();
-    if (eventPhase === 4) { releaseGrab(now,true); touch = null; return; }
+    if (eventPhase === 4) { releaseGrab(now,true); releaseExtra(now,true); touch = null; return; }
     if (eventPhase !== 0 && eventPhase !== 1 && eventPhase !== 3) return;
     const p = finger.locationInView_(overlay);
     if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)) return;
     if (eventPhase === 0) {
       if (grabbed) releaseGrab(now,true);
-      const pos = shownPosition(now), asleep = napping();
-      const hit = Math.hypot((p[0]-pos[0])/(size*(asleep?.53:.46)),(p[1]-pos[1]-size*.08)/(size*.45)) <= 1;
-      touch = hit ? {p:p.slice(), at:now, moved:false} : null;
+      if (extraGrab) releaseExtra(now,true);
+      const pos=shownPosition(now), asleep=napping();
+      const hit=(q,f=.46)=>Math.hypot((p[0]-q[0])/(size*f),(p[1]-q[1]-size*.08)/(size*.45))<=1;
+      let closest=hit(pos,asleep?.53:.46) ? gap(p,pos) : Infinity, target=null;
+      if (config.drag) for (const e of extras) {
+        const q=!e.hidden && extraPoint(e,now);
+        if (q && hit(q) && gap(p,q)<=closest) { closest=gap(p,q); target=e; }
+      }
+      touch=Number.isFinite(closest) ? {p:p.slice(),at:now,moved:false,extra:target} : null;
     } else if (eventPhase === 1 && touch) {
       if (gap(p,touch.p)>7) touch.moved = true;
+      if (touch.extra) {
+        const e=touch.extra;
+        if (!extraGrab && touch.moved && config.drag) {
+          const at=extraPoint(e,now);
+          extraGrab=e; stopExtraPath(e); e.motion=e.seat=null; e.p=at;
+          e.offset=[at[0]-touch.p[0],at[1]-touch.p[1]]; e.last=touch.p; e.at=touch.at;
+        }
+        if (extraGrab) { e.raw=[p[0]+e.offset[0],p[1]+e.offset[1]]; carryExtra(e,p,now); }
+        return;
+      }
       if (!grabbed && touch.moved && config.drag) {
         const pos = shownPosition(now);
         grabbed = {offset:[pos[0]-touch.p[0],pos[1]-touch.p[1]],face:face||1,start:now,last:touch.p,at:touch.at,tilt:0};
         if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
         x = pos[0]; y = pos[1]; air = anchor = dockLeg = null; hops = [];
-        jumpAt = -Infinity; sharedMotion = null;
+        jumpAt = -Infinity; manualSeat = null;
         if (sleepPaint) hideSleep();
         stateTo('grab',now,0);
       }
       if (grabbed) carry(p,now);
     } else if (eventPhase === 3) {
-      if (grabbed) {
+      if (extraGrab) {
+        const e=extraGrab;
+        if (gap(p,e.last)>.1) { e.raw=[p[0]+e.offset[0],p[1]+e.offset[1]]; carryExtra(e,p,now); }
+        releaseExtra(now,false);
+      } else if (grabbed) {
         if (gap(p,grabbed.last)>.1) carry(p,now);
         releaseGrab(now,false);
-      } else if (config.tap && touch && !touch.moved && gap(p,touch.p)<=7 && now-touch.at<=400) react(now);
+      } else if (config.tap && touch && !touch.extra && !touch.moved && gap(p,touch.p)<=7 && now-touch.at<=400) react(now);
       touch = null;
     }
   }
   try {
     hook('UIWindow', 'sendEvent:', (window, orig, event) => {
-      try { lookAtTouch(window,event); } catch (_) { try { releaseGrab(Date.now(),true); } catch (_) {} touch = null; }
+      try { lookAtTouch(window,event); } catch (_) { try { releaseGrab(Date.now(),true); releaseExtra(Date.now(),true); } catch (_) {} touch = null; }
       return orig();
     });
   } catch (error) { log('Tilcayo: touch unavailable:', String(error)); }
