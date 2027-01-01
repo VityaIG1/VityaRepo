@@ -1,4 +1,4 @@
-// Tilcayo 1.4 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
+// Tilcayo 1.0 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
 (() => {
   const ART = /* TILCAYO_ASSETS */ {};
   const SIDE = 64, TICK = 0.02, SHADE_TAG = 0x544c4359;
@@ -15,6 +15,9 @@
   let failures = 0, shadeBroken = false, scan = null, size = 0, homeRetry = 0;
   let layer, keyframeClass, valueClass, nativeMotion = false, pathAt = -Infinity, shadeAt = -Infinity;
   let x = 0, y = 0, dx = 1, dy = 0, turnAt = 0, lane = 0, phase = 0, seed = 0x544c4359;
+
+  let snake = [], snakePath = [], snakeGap = 0, snakeBroken = false;
+  const drivesSnake = c => !!c && c.followIcons && !c.dock;
 
   let obstacles = [], perches = [], route = [], routeI = 0, routeAt = 0, dock = null, dockAt = -Infinity;
   let state = 'walk', stateAt = 0, until = 0, nextMood = 0, jumpAt = -Infinity;
@@ -42,15 +45,17 @@
     const mode = MODES.find(m => m.toLowerCase() === raw) || (/^[0-3]$/.test(raw) ? MODES[Number(raw)] : 'Patrol');
     const next = { mode, speed: option('speed', 80, 20, 800), gait: option('gait', 8, 2, 24),
       scale: option('scale', 100, 30, 350), shade: flag('shade'), radius: option('radius', 100, 45, 240),
-      moods: flag('moods'), dock: flag('dock'), tap: flag('tap'), corner: flag('corner') };
+      moods: flag('moods'), dock: flag('dock'), followIcons: flag('followIcons', false), tap: flag('tap'), corner: flag('corner') };
     if (config && Object.keys(next).every(key => config[key] === next[key])) return false;
     if (!config || mode !== config.mode) {
       dx = x < ((points ? points[0] + points[1] : 0) / 2) ? 1 : -1;
       dy = mode === 'DVD' ? 0.72 : 0;
       lane = 0; turnAt = 0; jumpAt = -Infinity; clearIcons(); nextMood = 0;
     }
-    if (!next.shade || !config || next.shade !== config.shade) clearIcons();
+    if (!config || next.shade !== config.shade) clearIcons();
     if (!next.moods && (state === 'stretch' || state === 'dash')) stateTo('walk', Date.now(), 0);
+    if (drivesSnake(next) !== drivesSnake(config)) clearIcons();
+    snakeBroken = false;
     if (!config || next.dock !== config.dock) {
       clearIcons(); dockAt = -Infinity; jumpAt = -Infinity;
       resetDock(Date.now(), next.dock);
@@ -71,6 +76,7 @@
     return images[name];
   }
   function clearIcons() {
+    stopSnake();
     for (const entry of new Set([...entries, ...(scan ? scan.fresh : [])])) if (entry.shade) entry.shade.removeFromSuperview();
     entries = [];
     scan = null;
@@ -83,7 +89,7 @@
     if (overlay) overlay.setHidden_(true);
     if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
     pathAt = shadeAt = -Infinity;
-    if (entries.length || scan) clearIcons();
+    if (entries.length || scan || snake.length) clearIcons();
     if (bedView) hideSleep();
     touch = null; dockAt = -Infinity;
     if (config && config.dock) resetDock(Date.now(), true);
@@ -150,9 +156,9 @@
     return seed / 4294967296;
   }
   function resetRoute() { route = []; routeI = 0; routeAt = 0; }
-  function visible(view) {
+  function visible(view, moved = false) {
     for (let v = view, depth = 0; v && depth < 24; depth++) {
-      if ((has(v, 'isHidden') && v.isHidden()) || (has(v, 'alpha') && Number(v.alpha()) <= .01)) return false;
+      if ((has(v, 'isHidden') && v.isHidden()) || ((!moved || depth) && has(v, 'alpha') && Number(v.alpha()) <= .01)) return false;
       v = has(v, 'superview') ? v.superview() : null;
     }
     return true;
@@ -171,7 +177,7 @@
           const left = Math.min(mid, Math.max(b[0]+inset, points[0]));
           const right = Math.max(mid, Math.min(b[0]+b[2]-inset, points[1]));
           const floor = b[1] + Math.min(26, b[3]*.30);
-          dock = { left, right, y: clamp(floor-size*.43, points[2], points[3]), top: b[1] };
+          dock = { left, right, y: clamp(floor-size*.43, points[2], points[3]), top: b[1], view: v };
           return dock;
         }
       }
@@ -394,30 +400,37 @@
     x = clamp(x, left, right); y = clamp(y, top, bottom);
   }
   function cacheIcons(now) {
+    const active = drivesSnake(config) && !snakeBroken;
     if (!scan) {
-      if (iconScanned !== null && now - iconScanned < 1600) return;
+      if (iconScanned !== null && now - iconScanned < (active ? 340 : 1600)) return;
       iconScanned = now;
       const list = views('SBIconView');
       if (!Array.isArray(list)) return;
-      scan = { list, window: host.window(), old: new Map(entries.map(e => [e.id, e])), fresh: [], boxes: [], ledges: [], i: 0 };
+      scan = { list, window: host.window(), old: new Map(entries.map(e => [e.id, e])), fresh: [], boxes: [], ledges: [], followers: [], moving: new Map(snake.map(e => [e.id,e])), i: 0 };
     }
     const { list, window, old, fresh } = scan;
-    const end = Math.min(list.length, scan.i + (config.dock && (state === 'dockIdle' || state === 'flip') ? 8 : 4));
+    const base = active ? dockPosition(now) : null;
+    const end = Math.min(list.length, scan.i + (active ? 16 : config.dock && (state === 'dockIdle' || state === 'flip') ? 8 : 4));
     while (scan.i < end && scan.i < 68) {
       const icon = list[scan.i++];
       if (!icon || !same(icon.window(), window) || !visible(icon)) continue;
       const model = has(icon, 'icon') && icon.icon();
       const isApp = has(model, 'isApplicationIcon') && model.isApplicationIcon();
       const under = (isApp && has(icon, '_iconImageView') && icon._iconImageView()) || (config.mode === 'Aisles' && icon);
-      if (!under || (under !== icon && !visible(under))) continue;
+      if (!under) continue;
+      const id = isApp ? String(under.hash()) : '';
+      const moved = scan.moving.get(id);
+      if (under !== icon && !visible(under, moved && same(moved.under, under))) continue;
       const b = under.bounds();
       if (!rect(b)) continue;
       const r = overlay.call('convertRect:fromView:', b, under);
       if (!rect(r) || r[0] + r[2] <= 0 || r[1] + r[3] <= 0 || r[0] >= area[2] || r[1] >= area[3]) continue;
       if (config.mode === 'Aisles') scan.boxes.push(r);
       if (isApp && config.dock && r[0]+r[2]*.25 >= area[0] && r[0]+r[2]*.75 <= area[0]+area[2]) scan.ledges.push(r);
-      if (!isApp || !config.shade || shadeBroken) continue;
-      const id = String(under.hash());
+      if (base && isApp && r[1]+r[3] <= base.top && r[0] >= area[0] && r[0]+r[2] <= area[0]+area[2] && outsideDock(icon,base)) {
+        scan.followers.push({id,under,r});
+      }
+      if (!isApp || (active && base) || !config.shade || shadeBroken) continue;
       const previous = old.get(id);
       const entry = previous && same(previous.under, under) ? previous : { id, under, opacity: 0 };
       const resized = !entry.bounds || b.some((value, i) => value !== entry.bounds[i]);
@@ -439,7 +452,112 @@
       if (state === 'walk' || state === 'dash') { resetRoute(); pathAt = -Infinity; }
     }
     perches = scan.ledges;
+    const followers = scan.followers;
     scan = null;
+    if (active) snakeWork(() => syncSnake(base ? followers : []));
+  }
+  function outsideDock(icon, base) {
+    for (let view = icon, depth = 0; view && depth < 32; depth++) {
+      if (same(view, base.view) || has(view, 'isJittering') && view.isJittering()) return false;
+      if (has(view,'isKindOfClass:')) {
+        try {
+          if (['SBDockView','SBFloatingDockView'].some(name => {
+            const type = cls(name); return type && view.isKindOfClass_(type);
+          })) return false;
+        } catch (_) {} // Dock ancestry and geometry also exclude it without class bridging.
+      }
+      view = has(view,'superview') ? view.superview() : null;
+    }
+    return true;
+  }
+  function removeFollower(e) {
+    try { if (Number(e.under.alpha()) === 0) e.under.setAlpha_(e.alpha); } catch (_) {}
+    try { e.copy.removeFromSuperview(); } catch (_) {}
+  }
+  function stopSnake() {
+    for (const e of snake) removeFollower(e);
+    snake = []; snakePath = []; snakeGap = 0;
+  }
+  function snakeWork(fn) {
+    try { fn(); } catch (error) {
+      stopSnake(); snakeBroken = true; iconScanned = null;
+      log('Tilcayo: icon snake unavailable:', String(error));
+    }
+  }
+  function snapshot(e) {
+    if (!has(e.under,'snapshotViewAfterScreenUpdates:') || !has(e.under,'alpha') || !has(e.under,'setAlpha:')) return null;
+    const alpha = Number(e.under.alpha());
+    if (!(alpha > .01)) return null;
+    const copy = e.under.snapshotViewAfterScreenUpdates_(false);
+    if (!copy) return null;
+    const [left,top,w,h] = e.r, p = [left+w/2, top+h/2];
+    const follower = { ...e, copy, p, alpha, w, h, start:0 };
+    try {
+      copy.setUserInteractionEnabled_(false);
+      copy.setAccessibilityElementsHidden_(true);
+      copy.setFrame_(e.r);
+      overlay.insertSubview_belowSubview_(copy,cat);
+      e.under.setAlpha_(0);
+      return follower;
+    } catch (error) { removeFollower(follower); throw error; }
+  }
+  function syncSnake(fresh) {
+    const available = new Map(fresh.map(e => [e.id,e]));
+    const count = snake.length;
+    snake = snake.filter(e => {
+      const f = available.get(e.id);
+      if (f && same(f.under,e.under) && Number(e.under.alpha()) === 0 && Math.abs(f.r[2]-e.w) < .5 && Math.abs(f.r[3]-e.h) < .5) {
+        available.delete(e.id); return true;
+      }
+      removeFollower(e); return false;
+    });
+    if (count === snake.length && !available.size) return;
+    let cursor = snake.length ? snake[snake.length-1].p : [x,y];
+    while (available.size) {
+      let best = null, dist = Infinity;
+      for (const e of available.values()) {
+        const g = gap(cursor,[e.r[0]+e.r[2]*.5,e.r[1]+e.r[3]*.5]);
+        if (g < dist) { best = e; dist = g; }
+      }
+      if (!best) break;
+      available.delete(best.id);
+      const next = snapshot(best);
+      if (next) { snake.push(next); cursor = next.p; }
+    }
+    if (!snake.length) { snakePath = []; return; }
+    // Seed the trail with the current icon positions, so joining or leaving doesn't cause a jump.
+    const trail = [[[x,y],0]];
+    for (const e of snake) {
+      const [last,d] = trail[trail.length-1];
+      e.start = d + Math.max(.01,gap(last,e.p));
+      trail.push([e.p,e.start]);
+    }
+    snakePath = trail.reverse().map(([p,d]) => [p,-d]);
+    snakeGap = clamp(Math.max(...snake.map(e => Math.max(e.w,e.h)))+8,32,86);
+  }
+  function moveSnake(now) {
+    if (!snake.length || !snakePath.length) return;
+    const base = dockPosition(now);
+    if (!base) { stopSnake(); iconScanned = null; return; }
+    const p = [x,y];
+    const last = snakePath[snakePath.length-1];
+    const traveled = last[1]+gap(p,last[0]);
+    const mark = [p,traveled];
+    if (traveled-last[1] >= 3) snakePath.push(mark);
+    const trim = traveled - Math.max(snake[snake.length-1].start, snakeGap*(snake.length+1)+size) - 140;
+    while (snakePath.length > 2 && snakePath[1][1] < trim) snakePath.shift();
+    let j = snakePath.length-1;
+    const blend = ease(traveled / Math.max(190,snakeGap*3));
+    for (let i=0; i<snake.length; i++) {
+      const e = snake[i];
+      const target = traveled - mix(e.start, size*.38 + snakeGap*(i+.8), blend);
+      while (j > 0 && snakePath[j][1] > target) j--;
+      const [a,d] = snakePath[j], [b,end] = snakePath[j+1] || mark;
+      const t = clamp((target-d)/Math.max(.001,end-d),0,1);
+      const next = [clamp(mix(a[0],b[0],t),area[0]+e.w/2,area[0]+area[2]-e.w/2),
+        clamp(mix(a[1],b[1],t),area[1]+e.h/2,base.top-e.h/2)];
+      if (gap(e.p,next) >= .45) { e.copy.setCenter_(next); e.p = next; }
+    }
   }
   function changeCorners(e, alpha) {
     if (!e.shade && alpha > 0) {
@@ -618,7 +736,9 @@
     if (nativeMotion && now - pathAt >= PATH_REFRESH) drawPath(now);
     if (!nativeMotion) cat.setCenter_(center(now));
     drawSleep(now,direction);
-    if (((config.shade && !shadeBroken) || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
+    const following = drivesSnake(config) && !snakeBroken;
+    if (following && snake.length) snakeWork(() => moveSnake(now));
+    if (((config.shade && !shadeBroken) || following || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
       shadeAt = now;
       shadeWork(() => cacheIcons(now));
       if (config.shade && !shadeBroken) shadeWork(() => {
@@ -687,7 +807,7 @@
       step(now);
     }
     if (!animation) animation = every(TICK, () => guarded(() => step(Date.now())));
-    if (!ready) { ready = true; log('Tilcayo 1.4: Home Screen overlay ready', nativeMotion ? '(Core Animation)' : '(timer fallback)'); }
+    if (!ready) { ready = true; log('Tilcayo 1.0: Home Screen overlay ready', nativeMotion ? '(Core Animation)' : '(timer fallback)'); }
     return true;
   }
   function enterHome() {

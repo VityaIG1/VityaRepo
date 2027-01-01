@@ -1,10 +1,10 @@
 {
   "id": "com.vityaig1.tilcayo",
   "name": "Tilcayo",
-  "version": "1.4",
+  "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "A Home Screen cat that flips on the Dock, jumps between icons and comes home to nap.",
+  "description": "A Home Screen cat with Dock parkour and an optional snake of app icons.",
   "prefs": [
     {
       "key": "mode",
@@ -71,6 +71,12 @@
       "title": "Dock mode: flips, parkour & naps",
       "kind": "switch",
       "default": true
+    },
+    {
+      "key": "followIcons",
+      "title": "App icons follow Tilcayo (Dock mode off)",
+      "kind": "switch",
+      "default": false
     },
     {
       "key": "tap",

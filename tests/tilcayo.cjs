@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), crypto = require('node:crypto');
 const entries = JSON.parse(fs.readFileSync('repo/repo.json')).packages;
-assert.deepEqual(entries.filter(p => p.id === 'com.vityaig1.tilcayo').map(p => [p.name,p.version]), [['Tilcayo','1.4']]);
+assert.deepEqual(entries.filter(p => p.id === 'com.vityaig1.tilcayo').map(p => [p.name,p.version]), [['Tilcayo','1.0']]);
 const packages = entries.map(e => { const b = fs.readFileSync('repo/'+e.file); assert.equal(crypto.createHash('sha256').update(b).digest('hex'), e.sha256); const p = JSON.parse(b); new vm.Script(p.script); return p; }).filter(p => p.id === 'com.vityaig1.tilcayo');
 function env(prefs, classes, opts = {}) {
   let now = 0, timer = 0, onPrefs, onSwitch;
@@ -34,16 +34,17 @@ function testCat(mode, compositor = false, effects = false) {
   const prefs={mode,speed:240,gait:10,shade:true,radius:115,moods:effects,dock:effects};
   const win=native(), points=[], drawn=[], appModel=native({isApplicationIcon:()=>true});
   let front=false, locked=false, curveAt=0, liveCurve=null, showDock=true, hiddenPage=false, iconPool;
-  const curves=[], removed=[], physics={}, transforms=[];
+  const curves=[], removed=[], physics={}, transforms=[], copies=[];
   function curveFor(key) { return { key, setValues_(p){this.p=Array.from(p, v=>Array.from(v));}, setCalculationMode_(v){this.format=v;}, setDuration_(v){this.duration=v;}, setRemovedOnCompletion_(v){this.removes=v;}, setFillMode_(v){this.fill=v;} }; }
   const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ const t=Math.min(7, (j.clock()-curveAt)/60), a=Math.floor(t), b=Math.min(a+1, 7); return liveCurve ? liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)) : points.at(-1); }})});
   function v(name) {
-    let children=[], parent=null, size=[0,0,0,0], hidden=false, alpha=1, tag=0;
+    let children=[], parent=null, size=[0,0,0,0], hidden=false, alpha=1, tag=0, center=[];
     const obj=native({ name, setFrame_:r=>{size=r;}, setBounds_:r=>{size=r;}, bounds:()=>size, window:()=>win, superview:()=>parent,
       addSubview_:o=>{children.push(o); o.parent_(obj);}, insertSubview_belowSubview_:(a,b)=>{children.splice(children.indexOf(b),0,a);a.parent_(obj);}, parent_:p=>{parent=p;}, removeFromSuperview:()=>{if(parent) parent.remove_(obj); parent=null;}, remove_:v=>{children=children.filter(o=>o!==v);},
       setHidden_:v=>{hidden=v;}, isHidden:()=>hidden, safeAreaInsets:()=>[20,0,24,0], setTag_:v=>{tag=v;}, tag:()=>tag, viewWithTag_:t=>children.find(o=>o.tag()===t),
       setUserInteractionEnabled_:v=>{assert.equal(v,false);}, setAccessibilityElementsHidden_:()=>{}, setAutoresizingMask_:()=>{}, setClipsToBounds_:()=>{}, setContentMode_:()=>{},
-      setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{if(name==='cat') points.push([...p]);}, setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
+      setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{center=[...p];if(name==='cat') points.push(center);}, center:()=>center.slice(), setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
+      snapshotViewAfterScreenUpdates_:()=>{assert(alpha>.01,'take snapshot before hiding original'); const copy=v('copy'); copies.push(copy); return copy;},
       convertRect_fromView_:(b,under)=>under.pos, children:()=>children });
     return obj;
   }
@@ -131,6 +132,31 @@ function testCat(mode, compositor = false, effects = false) {
     assert(physics.corner()>j.clock()-30,'DVD corner hop without footprints');
     prefs.mode='Aisles'; j.change();
     physics.moveTo(100,230,1,0); j.advance(4);
+    const dockIcon=mkIcon(32,675); dockIcon.icon.superview=()=>dock;
+    iconPool=[near.icon,far.icon,ghost.icon,lower.icon,adjacent.icon,higher.icon,dockIcon.icon];
+    prefs.mode='Patrol'; prefs.speed=160; prefs.dock=false; prefs.followIcons=true; prefs.shade=false;
+    j.change(); j.advance(.4);
+    assert.equal(copies.length,4,'only grid apps follow; Dock, widget and hidden page are not copied');
+    assert([near,lower,adjacent,higher].every(e=>e.under.alpha()===0));
+    assert([far,ghost,dockIcon].every(e=>e.under.alpha()===1));
+    const start=copies.map(c=>c.center()); j.advance(1);
+    assert(copies.every((c,i)=>c.center().join()!==start[i].join()),'all four followers move');
+    assert(new Set(copies.map(c=>c.center().join())).size===4,'followers use different positions');
+    assert(copies.every(c=>c.center()[1]<=722),'snake stays above Dock');
+    assert.equal(copies.length,4,'rescanning retains existing copies');
+    iconPool=iconPool.filter(e=>e!==near.icon); physics.rescan(); j.advance(.2);
+    assert.equal(near.under.alpha(),1,'restore removed icon');
+    assert.equal(copies.filter(c=>c.superview()).length,3);
+    prefs.dock=true; j.change(); j.advance(.25);
+    assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'Dock toggle stops and restores followers');
+    assert.equal(copies.length,4,'enabled Dock mode prevents fresh snapshots');
+    prefs.dock=false; j.change(); j.advance(.25);
+    assert.equal(copies.filter(c=>c.superview()).length,3);
+    front=true; j.calls['frontDisplayDidChange:'](null,()=>{},native({bundleIdentifier:()=> 'test.app'}));
+    assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'restore icons on leaving the Home Screen');
+    front=false; j.calls['frontDisplayDidChange:'](null,()=>{},null); j.advance(.25);
+    prefs.followIcons=false; j.change(); j.advance(.25);
+    assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'turning follow off restores original grid');
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
     return;
@@ -167,11 +193,12 @@ function testCat(mode, compositor = false, effects = false) {
     assert(removed.length > 0,'animation cleaned up');
   }
   j.advance(.5); j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0); assert.equal(near.under.children().length,0);
-  assert.deepEqual(j.lines, ['Tilcayo 1.4: Home Screen overlay ready '+(compositor ? '(Core Animation)' : '(timer fallback)')]);
+  assert.deepEqual(j.lines, ['Tilcayo 1.0: Home Screen overlay ready '+(compositor ? '(Core Animation)' : '(timer fallback)')]);
 }
 for (const mode of ['Patrol','DVD','Wander']) for (const compositor of [false,true]) testCat(mode, compositor);
 for (const [key,min,max] of [['speed',20,800],['gait',2,24],['scale',30,350],['radius',45,240]]) { const row=packages[0].prefs.find(p=>p.key===key); assert.deepEqual([row.min,row.max],[min,max]); }
 assert(!packages[0].prefs.some(p=>p.key==='paws'));
 assert(!packages[0].script.includes('paw-'));
 for (const compositor of [false,true]) testCat('Patrol', compositor, true);
-console.log('Tilcayo 1.4: package integrity, compositor and fallback, settings, detours, Dock flip, parkour, disappearing targets, sleep, empty screen safety, live toggle and tap passthrough OK');
+assert.equal(packages[0].prefs.find(p=>p.key==='followIcons').default,false);
+console.log('Tilcayo 1.0: package integrity, movement, Dock parkour and sleep, icon snake, Dock exclusion and restoration OK');
