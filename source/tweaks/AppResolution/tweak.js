@@ -1,6 +1,6 @@
-// AppResolution for jinsb, iOS 27: a resolution for an app, set from its Home Screen icon.
+// AppResolution for jinsb, iOS 27: a size for an app, set from its Home Screen icon.
 // The idea is from AppData by Fouad Raheb. This version is written from scratch.
-const VERSION = "1.2.0";
+const VERSION = "1.3.0";
 const TYPE = "com.vityaig1.appresolution";
 let on = true;
 const app = () => cls("UIApplication").sharedApplication();
@@ -34,7 +34,8 @@ hook("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
   orig();
   front = has(display, "bundleIdentifier") ? String(display.bundleIdentifier()) : null;
   const id = front, res = id ? savedResolution(id) : null;     // the app opens again: give it back the size it had
-  if (res) for (const t of [0.6, 1.6]) after(t, () => safely(() => applyResolution(id, res, true)));
+  if (!id) { for (const [, view] of scaled) safely(() => view.call("setTransform:", IDENTITY)); scaled.clear(); return; }
+  if (res) for (const t of [0.5, 1.2, 2.4]) after(t, () => safely(() => applySaved(id, res, true)));
 });
 // UIApplication's openURL: hands an address to another process, which refuses the ones of Settings. This is
 // SpringBoard's own way. (Its longer form takes more arguments than jinsb can send.)
@@ -197,40 +198,101 @@ function setFrame(scene, frame) {
   if (has(scene, "updateSettings:withTransitionContext:completion:")) { scene.call("updateSettings:withTransitionContext:completion:", editable, null, null); return true; }
   return false;
 }
-function applyResolution(id, res, quiet) {
-  const scene = sceneFor(id);
-  if (!scene) { if (!quiet) tell("AppResolution", "The size is saved. Open the app and it will start with this resolution."); return false; }
+function box(res) {                                          // the size in points, never bigger than the screen
   const scale = Number(device && device.scale) || 3, [sw, sh] = screenSize();
-  const w = Math.min(res.w / scale, sw), h = Math.min(res.h / scale, sh);      // points, never bigger than the screen
-  const frame = [Math.round((sw - w) / 2), Math.round((sh - h) / 2), w, h];
+  const w = Math.min(res.w / scale, sw), h = Math.min(res.h / scale, sh);
+  return [Math.round((sw - w) / 2), Math.round((sh - h) / 2), w, h];
+}
+// ---- how the size reaches the app ----
+// Scale: the view that shows the app belongs to SpringBoard, and a transform of it only changes what is drawn. The
+// scene keeps its settings, so SpringBoard has nothing to assert about and nothing to restart for.
+const IDENTITY = [1, 0, 0, 1, 0, 0], scaled = new Map();
+function ownerOf(view) {
+  try {
+    for (const sel of ["scene", "sceneHandle"]) {
+      if (!has(view, sel)) continue;
+      const found = view.call(sel), scene = found && has(found, "scene") ? found.call("scene") : found;
+      if (!scene) continue;
+      if (has(scene, "clientIdentity")) { const identity = scene.call("clientIdentity"); if (has(identity, "bundleIdentifier") && identity.bundleIdentifier()) return String(identity.bundleIdentifier()); }
+      if (has(scene, "identifier") && scene.identifier()) return String(scene.identifier());
+    }
+  } catch (e) {}
+  return "";
+}
+function inside(view, out, depth) {
+  for (const kid of items(view.call("subviews"))) { out.push(kid); if (depth < 12) inside(kid, out, depth + 1); }
+  return out;
+}
+function appView(id) {
+  for (const window of items(app().call("windows"))) for (const root of items(window.call("subviews"))) {
+    const own = ownerOf(root);
+    if (own && own.includes(id)) return root;
+    for (const view of inside(root, [], 0)) { const name = ownerOf(view); if (name && name.includes(id)) return view; }
+  }
+  return null;
+}
+function scaleApp(id, res) {
+  const view = appView(id);
+  if (!view) return 0;
+  const [, , w, h] = box(res), [sw, sh] = screenSize();
+  const factor = Math.max(0.1, Math.min(1, Math.min(w / sw, h / sh)));
+  try { view.call("setTransform:", [factor, 0, 0, factor, 0, 0]); scaled.set(id, view); } catch (e) { log("AppResolution: the scale", String(e)); return 0; }
+  log("AppResolution: scaled", id, "to", Math.round(factor * 100) + "%", "for", res.raw);
+  return factor;
+}
+function unscale(id) {
+  const view = scaled.get(id);
+  scaled.delete(id);
+  if (!view) return false;
+  try { view.call("setTransform:", IDENTITY); return true; } catch (e) { return false; }
+}
+// Scene: the app's own frame. SpringBoard can refuse it by restarting itself, hence the guard: the key below is still
+// there after such a restart, and the next start falls back to scaling by itself.
+const GUARD = "appresolution.applying";
+function applyScene(id, res) {
+  const scene = sceneFor(id);
+  if (!scene) return false;
+  const [x, y, w, h] = box(res);
+  try { defaults().call("setObject:forKey:", id, GUARD); } catch (e) {}
   let done = false;
-  try { done = setFrame(scene, frame); } catch (e) { log("AppResolution: the frame", String(e)); }
-  log("AppResolution:", done ? "applied" : "could not apply", res.raw, "to", id, "as", frame.join(","));
-  if (!quiet) tell("AppResolution", done ? `${id} now renders at ${res.raw}.` : "SpringBoard did not take the new size for this app.");
+  try { done = setFrame(scene, [x, y, w, h]); } catch (e) { log("AppResolution: the frame", String(e)); }
+  try { defaults().call("removeObjectForKey:", GUARD); } catch (e) {}
+  log("AppResolution:", done ? "resized" : "could not resize", res.raw, "to", id, "as", [x, y, w, h].join(","));
+  return done;
+}
+function applySaved(id, res, quiet) {
+  const scene = String(pref("mode") || "Scale the app") === "Resize the scene";
+  const factor = scene ? 0 : scaleApp(id, res), done = scene ? applyScene(id, res) : factor > 0;
+  if (quiet) return done;
+  tell("AppResolution", scene
+    ? (done ? `${id} now renders at ${res.raw}.` : "SpringBoard did not take the new size. Choose \"Scale the app\" in the settings.")
+    : (done ? `${id} now shows at ${res.raw}: ${Math.round(factor * 100)} % of the screen, in the middle.` : "Open the app first: the size is given to it on its own screen."));
   return done;
 }
 function resetResolution(id, name) {
   saveResolution(id, null);
+  unscale(id);
   const scene = sceneFor(id);
-  if (!scene) return tell("AppResolution", `${name} is back to its normal resolution. It will use it when it opens.`);
-  const [sw, sh] = screenSize();
-  let done = false;
-  try { done = setFrame(scene, [0, 0, sw, sh]); } catch (e) { log("AppResolution: the reset", String(e)); }
-  log("AppResolution: reset", id, done ? "done" : "not done");
-  tell("AppResolution", done ? `${name} is back to its normal resolution.` : "SpringBoard did not take the normal size back for this app.");
+  let back = false;
+  if (scene) { const [sw, sh] = screenSize(); try { back = setFrame(scene, [0, 0, sw, sh]); } catch (e) { log("AppResolution: the reset", String(e)); } }
+  log("AppResolution: reset", id, back ? "done" : "saved");
+  tell("AppResolution", `${name} is back to the full screen.`);
 }
 function resolutionDialog(id) {
   const proxy = cls("LSApplicationProxy").applicationProxyForIdentifier_(id);
   const name = String((proxy && proxy.localizedName()) || id), current = savedResolution(id);
-  const message = `Enter a new resolution for ${name}.\nFormat: WIDTHxHEIGHT, for example 1080x1080. The x in the middle is required.` + (current ? `\nCurrent: ${current.raw}` : "");
+  const presets = String(pref("presets") || "").split(/[,\s]+/).map(s => s.trim()).filter(Boolean).slice(0, 4);
+  const message = `Enter a new resolution for ${name}.\nFormat: WIDTHxHEIGHT, for example 1080x1080. The x in the middle is required.`
+    + (presets.length ? `\nPresets: ${presets.join(", ")}` : "") + (current ? `\nCurrent: ${current.raw}` : "");
   ask("AppResolution", message, [
     ["Cancel", null, 1],
     ["Reset", () => resetResolution(id, name)],
     ["Apply", alert => {
-      const res = parseResolution(String(alert.textFields()[0].text() || ""));
+      const res = parseResolution(String(alert.textFields()[0].text() || "").trim() || presets[0] || "");
       if (!res) return tell("AppResolution", "Use WIDTHxHEIGHT, like 1080x1080: the x in the middle is required, and each side is from 100 to 8192.");
       saveResolution(id, res.raw);
-      applyResolution(id, res);
+      applySaved(id, res);
+      if (String(pref("after")) === "Open the app") after(1, () => safely(() => app().call("launchApplicationWithIdentifier:suspended:", id, false)));
     }],
   ], alert => {
     alert.addTextFieldWithConfigurationHandler_(null);
@@ -250,7 +312,7 @@ hook("SBHomeScreenController", "iconManager:applicationShortcutItemsForIconView:
   const item = cls("SBSApplicationShortcutItem").alloc().init();
   item.setType_(TYPE);
   item.setLocalizedTitle_("AppResolution");
-  item.setIcon_(cls("SBSApplicationShortcutSystemIcon").alloc().initWithSystemImageName_("info.circle"));
+  item.setIcon_(cls("SBSApplicationShortcutSystemIcon").alloc().initWithSystemImageName_("aspectratio"));
   return Array.isArray(items) ? [...items, item] : items.arrayByAddingObject_(item);
 });
 hook("SBHomeScreenController", "iconManager:shouldActivateApplicationShortcutItem:atIndex:forIconView:", (self, orig, manager, item, index, view) => {
@@ -282,6 +344,14 @@ hook(TARGET, ACTION, (self, orig, recognizer) => {
 function update() { if (swipe) swipe.setEnabled_(on && !!pref("swipe")); }
 onPrefs(update);
 onSwitch(value => { on = !!value; update(); });
+// The guard of the scene path: a restart of SpringBoard in the middle of a resize leaves the key behind, and the next
+// start takes scaling instead.
+after(0.5, () => safely(() => {
+  if (!defaults().call("objectForKey:", GUARD)) return;
+  defaults().call("removeObjectForKey:", GUARD);
+  if (typeof setPref === "function") setPref("mode", "Scale the app");
+  log("AppResolution: the last resize stopped SpringBoard, now scaling");
+}));
 after(1, () => {
   target = cls(TARGET).alloc();
   swipe = cls("UISwipeGestureRecognizer").alloc().call("initWithTarget:action:", target, ACTION);
