@@ -44,6 +44,8 @@ for name in sorted(os.listdir(tweaks)) if os.path.isdir(tweaks) else []:
             die(f'{name}: package.json needs "{k}"')
     if not re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9._-]{0,99}', p['id']):
         die(f'{name}: "id" may hold letters, digits, ".", "-", "_"')
+    if (p['id'] == 'com.vityaig1.appresolution' or p['id'].startswith('com.vityaig1.appresolution.')) and p['version'] != '1.0':
+        die(f'{name}: AppResolution stays on version 1.0')
     if p['id'] in seen:
         die(f'{name}: the id {p["id"]} is used twice')
     seen.add(p['id'])

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VityaRepo — источник твиков для jinsb</title>
-<meta name="description" content="Источник твиков для jinsb на iOS 27.0–27.2.1. AppResolution: своё разрешение приложения прямо с домашнего экрана.">
+<meta name="description" content="Источник твиков для jinsb на iOS 27.0–27.2.1. AppResolution: сохранение размеров и экспериментальная настройка области Telegram.">
 <meta name="theme-color" content="#f2f2f7">
 <style>
 *,*::before,*::after{box-sizing:border-box}
@@ -101,7 +101,7 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
   <section class="hero">
     <div>
       <h1>Свой источник твиков для jinsb</h1>
-      <p class="lead">AppResolution даёт приложению своё разрешение: зажимаешь иконку на домашнем экране, вводишь <code>1080x1080</code>, жмёшь Apply. Твик живёт в SpringBoard — jinsb нужен только для запуска.</p>
+      <p class="lead">AppResolution сохраняет размер через меню иконки. Экспериментальный пакет для Telegram меняет область интерфейса внутри приложения, не меняя системную сцену.</p>
       <div class="actions">
         <a class="btn" href="#add">Как подключить</a>
         <a class="btn ghost" href="#tweak">Что делает твик</a>
@@ -119,7 +119,7 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
         <button class="chip" type="button" data-ar="3/2" data-label="1620×1080">1620×1080</button>
         <button class="chip" type="button" data-ar="full" data-label="Полный экран">Reset</button>
       </div>
-      <p class="cap">так приложение выглядит на экране: вокруг рамки — фон SpringBoard</p>
+      <p class="cap">макет: как меняется видимая область</p>
     </div>
   </section>
 
@@ -132,13 +132,13 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
     <ol class="steps">
       <li>Открой jinsb и перейди на вкладку Sources.</li>
       <li>Нажми «+» и вставь адрес источника.</li>
-      <li>В списке появится AppResolution — включи его, потом Inject.</li>
+      <li>Для меню иконки установи AppResolution. Для эксперимента с Telegram установи AppResolution for Telegram.</li>
     </ol>
     <p class="note">Если jinsb просит адрес папки, а не файла, вставь <code>https://vityaig1.github.io/VityaRepo/repo</code>.</p>
   </section>
 
   <section class="block" id="tweak">
-    <h2>AppResolution <span class="ver">1.1</span></h2>
+    <h2>AppResolution <span class="ver">1.0</span></h2>
     <div class="card">
       <div class="tweak-head">
         <img class="appicon" src="repo/icons/com.vityaig1.appresolution.png" width="56" height="56" alt="Иконка AppResolution">
@@ -151,11 +151,11 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
       <ul class="list">
         <li><b>Меню</b><span>долгое нажатие на иконку приложения → AppResolution</span></li>
         <li><b>Формат</b><span><code>WIDTHxHEIGHT</code> — <code>1080x1080</code> или <code>1080:1080</code>; разделитель в середине обязателен</span></li>
-        <li><b>Apply</b><span>запоминает размер за приложением; тот получает его при следующей раскладке — открой приложение</span></li>
-        <li><b>Reset</b><span>убирает значение и возвращает полноэкранный вид</span></li>
-        <li><b>Настройки</b><span>открывать ли приложение после Apply, набор пресетов</span></li>
+        <li><b>Apply</b><span>сохраняет и копирует размер для настройки в JinSB</span></li>
+        <li><b>Telegram</b><span>JinSB → Apps → Telegram → AppResolution for Telegram: заполни Viewport и нажми Inject</span></li>
+        <li><b>Полный экран</b><span>очисти Viewport или выключи пакет Telegram</span></li>
       </ul>
-      <p class="status-note">Статус 1.1: размер вписывается в кадр сцены приложения на входе — SpringBoard ничего не навязывает и не перезапускается. Респринга нет.</p>
+      <p class="status-note">Если установлена 1.1, удали её и установи 1.0 заново. Область Telegram — эксперимент: фактическое разрешение рендера не меняется.</p>
     </div>
   </section>
 

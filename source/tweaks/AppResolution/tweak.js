@@ -1,6 +1,6 @@
 // AppResolution for jinsb, iOS 27: a size for an app, set from its Home Screen icon.
 // The idea is from AppData by Fouad Raheb. This version is written from scratch.
-const VERSION = "1.1";
+const VERSION = "1.0";
 const TYPE = "com.vityaig1.appresolution";
 let on = true;
 const app = () => cls("UIApplication").sharedApplication();
@@ -33,8 +33,6 @@ let front = null;                                             // the app on the 
 hook("SpringBoard", "frontDisplayDidChange:", (self, orig, display) => {
   orig();
   front = has(display, "bundleIdentifier") ? String(display.bundleIdentifier()) : null;
-  const res = front ? savedResolution(front) : null;           // a note in the log: this app is due another size
-  if (res) log("AppResolution:", front, "is in front and wants", res.raw);
 });
 // UIApplication's openURL: hands an address to another process, which refuses the ones of Settings. This is
 // SpringBoard's own way. (Its longer form takes more arguments than jinsb can send.)
@@ -129,8 +127,7 @@ function sheet(id) {
 }
 
 // ---- resolution ----
-// A size in pixels, WIDTHxHEIGHT with an x or a colon in the middle: "1080x1080" or "1080:1080". The scene of the app
-// is given it in points at the screen's scale, centred. SpringBoard keeps the value in its own defaults, one per app.
+// This shortcut prepares a size only. The separate Apps-tab package handles layout inside the target app.
 const RES = id => "appresolution.size." + id;
 function parseResolution(text) {
   const m = /^(\d{2,5})\s*[xX:\u00d7]\s*(\d{2,5})$/.exec(String(text || "").trim());
@@ -147,106 +144,37 @@ function saveResolution(id, raw) {
   try {
     if (raw) defaults().call("setObject:forKey:", raw, RES(id));
     else defaults().call("removeObjectForKey:", RES(id));
-  } catch (e) { log("AppResolution: cannot save the size", String(e)); }
+    return true;
+  } catch (e) { log("AppResolution: cannot save the size", String(e)); return false; }
 }
-const items = value => {
-  if (!value) return [];
-  if (Array.isArray(value)) return value;
-  try { if (has(value, "allObjects")) { const all = value.call("allObjects"); if (Array.isArray(all)) return all; } } catch (e) {}
-  return typeof value === "object" ? Object.keys(value).map(k => value[k]) : [];
-};
-// SpringBoard keeps scenes in a few places and the names move between iOS builds; try the known ones.
-function sceneFor(id) {
-  const scenes = [], roots = [];
-  const push = value => { if (value && typeof value === "object") roots.push(value); };
-  for (const name of ["SBMainWorkspace", "FBSceneManager"]) { try { const c = cls(name); if (c) push(c.sharedInstance()); } catch (e) {} }
-  try { push(find(id)); } catch (e) {}
-  for (const root of roots.slice()) for (const sel of ["sceneManager", "currentSceneManager"]) if (has(root, sel)) { try { push(root.call(sel)); } catch (e) {} }
-  for (const manager of roots) {
-    for (const sel of ["allScenes", "scenes"]) if (has(manager, sel)) { try { scenes.push(...items(manager.call(sel))); } catch (e) {} }
-    for (const key of ["_scenesByID", "_scenes", "_allScenesByID", "_scenesByIdentifier"]) { try { scenes.push(...items(manager.valueForKey_(key))); } catch (e) {} }
-  }
-  try {
-    const provider = cls("SBSceneIdentityProvider"), identity = provider && has(provider, "identityForIdentifier:") ? provider.call("identityForIdentifier:", id) : null;
-    if (identity) for (const manager of roots) if (has(manager, "existingSceneHandleForSceneIdentity:")) {
-      const handle = manager.call("existingSceneHandleForSceneIdentity:", identity);
-      if (handle) scenes.push(has(handle, "scene") ? handle.call("scene") : handle);
-    }
-  } catch (e) {}
-  for (const scene of scenes) {
-    if (!scene || typeof scene !== "object") continue;
-    let owner = "", name = "";
-    try { if (has(scene, "clientIdentity")) { const identity = scene.call("clientIdentity"); if (identity && has(identity, "bundleIdentifier")) owner = String(identity.call("bundleIdentifier")); } } catch (e) {}
-    try { if (!owner && has(scene, "settings")) { const settings = scene.call("settings"); if (settings && has(settings, "sceneIdentifier")) name = String(settings.call("sceneIdentifier")); } } catch (e) {}
-    try { if (!owner && !name && has(scene, "identifier")) name = String(scene.call("identifier")); } catch (e) {}
-    if (owner ? owner === id : name.includes(id)) return scene;
-  }
-  return null;
-}
-function screenSize() {
-  try { const b = home().view().bounds(); if (Array.isArray(b) && b.length === 4) return [Number(b[2]), Number(b[3])]; } catch (e) {}
-  const d = device || {};
-  return [Number(d.width) || 390, Number(d.height) || 844];
-}
-function box(res) {                                          // the size in points, never bigger than the screen
-  const scale = Number(device && device.scale) || 3, [sw, sh] = screenSize();
-  const w = Math.min(res.w / scale, sw), h = Math.min(res.h / scale, sh);
-  return [Math.round((sw - w) / 2), Math.round((sh - h) / 2), w, h];
-}
-// ---- how the size reaches the app ----
-// SpringBoard draws no view of its own for an app: the app's layers come from its process and the display only places
-// them. What SpringBoard does own is the scene, and every layout hands the scene a settings object that already carries
-// its frame. The size is written into that frame on the way in: nothing extra is pushed into the system, so SpringBoard
-// has nothing to assert against and nothing to restart for.
-const SCENE = "FBScene", SCENE_UPDATE = "updateSettings:withTransitionContext:completion:", said = new Set();
-function bundleOfScene(scene) {
-  let name = "";
-  try { name = String(scene.identifier() || ""); } catch (e) { return ""; }
-  if (name.indexOf("sceneID:") === 0) name = name.slice(8);    // sceneID:<bundle id>-default
-  const cut = name.lastIndexOf("-");
-  return cut > 0 ? name.slice(0, cut) : name;
-}
-hook(SCENE, SCENE_UPDATE, (self, orig, settings, context, completion) => {
-  safely(() => {
-    if (!settings || !has(settings, "setFrame:")) return;
-    const id = bundleOfScene(self), res = id ? savedResolution(id) : null;
-    if (!res) return;
-    const frame = box(res), key = frame.join(",");
-    settings.call("setFrame:", frame);
-    if (said.has(id + key)) return;
-    said.add(id + key);
-    log("AppResolution: sized", id, "to", res.raw, "as", key);
-  });
-  return orig(settings, context, completion);
-});
+const IN_APP_TARGETS = new Set(["ph.telegra.Telegraph"]);
 function applySaved(id, res) {
-  const frame = box(res), here = front === id, scene = sceneFor(id);
-  log("AppResolution: saved", res.raw, "for", id, "as frame", frame.join(","),
-    here ? "while it is in front" : "until it opens", scene ? "its screen exists" : "no screen yet");
-  tell("AppResolution", `${res.raw} saved. ${here ? "If the app stays the same, open it again." : "Open the app to see the new size."}`);
-  return true;
+  if (!saveResolution(id, res.raw)) return tell("AppResolution", "Couldn't save the size.");
+  copy(res.raw);
+  const next = IN_APP_TARGETS.has(id)
+    ? "Paste it into Viewport in jinsb → Apps → Telegram, then tap Inject."
+    : "Window sizing needs an app-specific package. This app doesn't have one yet.";
+  tell("AppResolution", `${res.raw} saved and copied. ${next}`);
 }
-function resetResolution(id, name) {
-  saveResolution(id, null);
-  said.clear();
-  log("AppResolution: reset", id, "to the full screen");
-  tell("AppResolution", `${name} is back to the full screen. Open it again if it stays small.`);
+function resetResolution(id) {
+  if (!saveResolution(id, null)) return tell("AppResolution", "Couldn't clear the saved size.");
+  tell("AppResolution", IN_APP_TARGETS.has(id)
+    ? "Saved size cleared. For full screen, also clear Viewport in jinsb → Apps → Telegram."
+    : "Saved size cleared.");
 }
 function resolutionDialog(id) {
   const proxy = cls("LSApplicationProxy").applicationProxyForIdentifier_(id);
   const name = String((proxy && proxy.localizedName()) || id), current = savedResolution(id);
   const presets = String(pref("presets") || "").split(/[,\s]+/).map(s => s.trim()).filter(Boolean).slice(0, 4);
-  const message = `Enter a new resolution for ${name}.\nFormat: WIDTHxHEIGHT, for example 1080x1080. The x (or the :) in the middle is required.`
+  const message = `Set a size for ${name}. Use 1080x1080 or 1080:1080. Apply saves and copies it.`
     + (presets.length ? `\nPresets: ${presets.join(", ")}` : "") + (current ? `\nCurrent: ${current.raw}` : "");
   ask("AppResolution", message, [
     ["Cancel", null, 1],
-    ["Reset", () => resetResolution(id, name)],
+    ["Reset", () => resetResolution(id)],
     ["Apply", alert => {
       const res = parseResolution(String(alert.textFields()[0].text() || "").trim() || presets[0] || "");
-      if (!res) return tell("AppResolution", "Use WIDTHxHEIGHT, like 1080x1080 or 1080:1080: the x or the : in the middle is required, and each side is from 100 to 8192.");
-      saveResolution(id, res.raw);
+      if (!res) return tell("AppResolution", "Use 1080x1080 or 1080:1080 (100–8192 per side).");
       applySaved(id, res);
-      if (String(pref("after")) === "Open the app") after(1, () => safely(() => app().call("launchApplicationWithIdentifier:suspended:", id, false)));
     }],
   ], alert => {
     alert.addTextFieldWithConfigurationHandler_(null);

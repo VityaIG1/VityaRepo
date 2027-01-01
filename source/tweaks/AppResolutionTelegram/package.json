@@ -1,0 +1,13 @@
+{
+  "id": "com.vityaig1.appresolution.telegram",
+  "name": "AppResolution for Telegram",
+  "version": "1.0",
+  "author": "VityaIG1",
+  "section": "Apps",
+  "app": "ph.telegra.Telegraph",
+  "description": "Experimental centered viewport in Telegram. This changes layout, not render resolution.",
+  "prefs": [
+    { "key": "viewport", "title": "Viewport", "kind": "text", "default": "" },
+    { "kind": "note", "title": "Use 1080x1080 or 1080:1080. Clear Viewport for full screen. Inject from the Apps tab." }
+  ]
+}

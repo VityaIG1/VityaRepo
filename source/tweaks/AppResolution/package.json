@@ -1,15 +1,14 @@
 {
   "id": "com.vityaig1.appresolution",
   "name": "AppResolution",
-  "version": "1.1",
+  "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "Set a resolution for any app from its Home Screen icon: type 1080x1080 or 1080:1080 and press Apply; Reset brings the full screen back. The icon's menu also shows the version, folders and bundle ID.",
+  "description": "Save and copy a window size from the Home Screen. Size changes use a separate app package.",
   "prefs": [
     { "key": "menu", "title": "Show in the Icon's Menu", "kind": "switch", "default": true },
     { "key": "swipe", "title": "Swipe Up on an Icon", "kind": "switch", "default": true },
-    { "key": "after", "title": "After Apply", "kind": "choice", "default": "Open the app", "options": ["Open the app", "Nothing"] },
     { "key": "presets", "title": "Presets in the box", "kind": "text", "default": "1080x1080, 1620x1080, 1170x2532" },
-    { "kind": "note", "title": "Type WIDTHxHEIGHT - 1080x1080 or 1080:1080, each side 100 to 8192. The size is kept for that app and lands when its screen is laid out, so open the app after Apply. Reset returns the full screen. The icon's menu also shows the version, folders and bundle ID, changes the badge or clears caches." }
+    { "kind": "note", "title": "Use 1080x1080 or 1080:1080. Apply saves and copies the size; set Viewport in the app's package to change its layout." }
   ]
 }

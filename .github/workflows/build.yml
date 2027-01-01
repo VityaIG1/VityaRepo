@@ -13,8 +13,6 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
-      - run: pip install --quiet pillow
-      - run: python3 tools/make_icon.py
       - run: python3 tools/build_repo.py
       - run: |
           git config user.name "github-actions[bot]"

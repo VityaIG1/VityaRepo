@@ -5,13 +5,24 @@
   {
    "id": "com.vityaig1.appresolution",
    "name": "AppResolution",
-   "version": "1.1",
+   "version": "1.0",
    "author": "VityaIG1",
-   "description": "Set a resolution for any app from its Home Screen icon: type 1080x1080 or 1080:1080 and press Apply; Reset brings the full screen back. The icon's menu also shows the version, folders and bundle ID.",
+   "description": "Save and copy a window size from the Home Screen. Size changes use a separate app package.",
    "section": "Home Screen",
-   "file": "packages/com.vityaig1.appresolution-1.1.json",
-   "sha256": "a35c1eb84f7d18e129e8fbc376b8fbd10720ab48aa19065b95da29485c1582d7",
+   "file": "packages/com.vityaig1.appresolution-1.0.json",
+   "sha256": "8c88a187e9fac74802302c46f7ef5cecd749af36da0628b8199384a6ed59fd17",
    "icon": "icons/com.vityaig1.appresolution.png"
+  },
+  {
+   "id": "com.vityaig1.appresolution.telegram",
+   "name": "AppResolution for Telegram",
+   "version": "1.0",
+   "author": "VityaIG1",
+   "description": "Experimental centered viewport in Telegram. This changes layout, not render resolution.",
+   "section": "Apps",
+   "app": "ph.telegra.Telegraph",
+   "file": "packages/com.vityaig1.appresolution.telegram-1.0.json",
+   "sha256": "662518cfb6c9e9f58762afda09237e84ec0494f6c600bbec1bcb19d2cadebed6"
   }
  ],
  "icon": "icon.png"
