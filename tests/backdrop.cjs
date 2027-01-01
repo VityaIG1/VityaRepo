@@ -12,14 +12,16 @@ const pkg = JSON.parse(bytes);
 assert.deepEqual(fs.readFileSync('repo/' + entry.icon), fs.readFileSync(dir + 'icon.png'));
 new vm.Script(pkg.script);
 const keys = pkg.prefs.map(p => p.key);
-for (const k of ['enabled', 'sensitivity', 'side', 'animation', 'theme', 'openSettings']) assert(keys.includes(k), 'setting ' + k);
+for (const k of ['enabled', 'sensitivity', 'side', 'animation', 'theme', 'tutorial']) assert(keys.includes(k), 'setting ' + k);
 const sens = pkg.prefs.find(p => p.key === 'sensitivity');
 assert.equal(sens.kind, 'slider'); assert.equal(sens.min, 20); assert.equal(sens.max, 100);
 const side = pkg.prefs.find(p => p.key === 'side');
 assert.deepEqual(side.options, ['Both', 'Left', 'Right']);
+assert(!keys.includes('openSettings'), 'no Backdrop settings row in JinSB');
+assert(/Inject/.test(pkg.prefs.find(p => p.key === 'tutorial').title), 'tutorial note explains Inject');
 const theme = pkg.prefs.find(p => p.key === 'theme');
 assert.deepEqual(theme.options, ['Dark', 'Light']);
-for (const token of ["vigBackdropPan:", "UIPanGestureRecognizer", "addGestureRecognizer_(", "setWindowLevel_(1100)", "locationInView:", "setCornerRadius_", "systemImageNamed:", "snapshotViewAfterScreenUpdates:", "closeFolderAnimated:", "setContentOffset:animated:", "newClass('VIGBackdropActions'", "setPref('enabled'", "Material 3 Expressive back gesture", "appsOpen", "Show all installed apps", "inApp = ()", "function appBack", "function installedApps", "function addAppFor", "allInstalledApplications", "popViewControllerAnimated:", "dismissViewControllerAnimated:completion:"]) {
+for (const token of ["vigBackdropPan:", "UIPanGestureRecognizer", "addGestureRecognizer_(", "setWindowLevel_(1100)", "locationInView:", "setCornerRadius_", "systemImageNamed:", "snapshotViewAfterScreenUpdates:", "closeFolderAnimated:", "setContentOffset:animated:", "newClass('VIGBackdropActions'", "setPref('enabled'", "Material 3 Expressive back gesture", "inApp = ()", "function appBack", "Apply Backdrop", "effectiveApplicationShortcutItemsForIconView:", "shouldActivateApplicationShortcutItem:atIndex:forIconView:", "SBSApplicationShortcutItem", "function installedApps", "function addAppFor", "allInstalledApplications", "popViewControllerAnimated:", "dismissViewControllerAnimated:completion:"]) {
   assert(pkg.script.includes(token), 'script has ' + token);
 }
 assert(!pkg.script.includes('touchesMoved:withEvent:') && !pkg.script.includes('hitTest:withEvent:'), 'the gesture no longer depends on a hitTest hook');

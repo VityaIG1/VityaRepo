@@ -835,26 +835,6 @@
     text(c2, 'Theme', [22, 58, 120, 24], 16, 0.3, pal.on);
     segment(c2, [22, 90, cw - 44, 48], ['Dark', 'Light'], st.theme, pal, v => switchTheme(v));
     y += 156 + 14;
-    // Apps card: add Backdrop to any installed app
-    const apps = installedApps();
-    if (apps.length) {
-      const listH = appsOpen ? apps.length * 46 : 0, ah = 78 + listH + 54, ca = card(scroll, [M, y, cw, ah], pal);
-      text(ca, 'Apps', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
-      text(ca, 'Tap an app to add Backdrop to it, then Inject it in JinSB → Apps', [22, 44, cw - 44, 20], 12.5, 0, pal.onVar);
-      if (appsOpen) apps.forEach((a, i) => {
-        const added = appAdded(a.id), rw = cw - 28;
-        const row = klass('UIView').alloc().initWithFrame_([14, 74 + i * 46, rw, 40]);
-        row.setBackgroundColor_(rgba(pal.surface2, 1)); round(row, 20);
-        ca.addSubview_(row);
-        text(row, a.name, [16, 8, rw - 116, 24], 15, 0.3, pal.on);
-        pill(row, [rw - 96, 6, 88, 28], added ? 'Added' : 'Add', added ? pal.surface : pal.accent, added ? pal.onVar : pal.onAccent,
-          () => { if (added) return; addAppFor(a.id); renderPanel(false); });
-      });
-      const bar = pill(ca, [14, 74 + listH + 4, cw - 28, 42], appsOpen ? 'Hide installed apps' : 'Show all installed apps',
-        pal.surface2, pal.accent, () => { appsOpen = !appsOpen; renderPanel(false); });
-      text(bar, appsOpen ? '▴' : '▾', [cw - 28 - 40, 10, 28, 22], 16, 0.3, pal.accent, 1);
-      y += ah + 14;
-    }
     // Preview card
     const c3 = card(scroll, [M, y, cw, 200], pal);
     text(c3, 'Preview', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
@@ -905,10 +885,166 @@
     });
   }
 
+  // ---------- Apply Backdrop from the Home Screen ----------
+  const SHORTCUT = 'com.vityaig1.backdrop.apply';
+  let hookedShortcuts = false;
+
+  function typeOf(item) { try { return item && has(item, 'type') ? String(item.type() || '') : ''; } catch (_) { return ''; } }
+  function shortcutItem() {
+    const I = klass('SBSApplicationShortcutItem'); if (!I) return null;
+    let item = null;
+    try { item = I.alloc().init(); } catch (_) {}
+    if (!item) return null;
+    safe(() => { if (has(item, 'setLocalizedTitle:')) item.setLocalizedTitle_('Apply Backdrop'); });
+    safe(() => { if (has(item, 'setType:')) item.setType_(SHORTCUT); });
+    for (const [name, sel, isInit] of [
+      ['SBSApplicationShortcutSystemIcon', 'initWithSystemImageName:', true],
+      ['SBSApplicationShortcutIcon', 'iconWithSystemImageName:', false],
+      ['SBSApplicationShortcutIcon', 'iconWithSystemImageNamed:', false]
+    ]) {
+      const C = klass(name); if (!C) continue;
+      let icon = null;
+      try {
+        const target = isInit ? C.alloc() : C;
+        if (!has(target, sel)) continue;
+        icon = read(target, sel, 'arrow.uturn.backward');
+      } catch (_) {}
+      if (!icon) icon = safe(() => read(C, 'iconWithSystemImageName:', 'arrow.uturn.backward'));
+      if (icon) { safe(() => { if (has(item, 'setIcon:')) item.setIcon_(icon); }); break; }
+    }
+    return item;
+  }
+  function appBundleOf(iconView) {
+    if (!iconView) return '';
+    try {
+      const icon = read(iconView, 'icon');
+      const app = icon ? read(icon, 'application') : null;
+      const id = app ? String(read(app, 'bundleIdentifier') || '') : '';
+      if (id) return id;
+      for (const sel of ['applicationBundleID', 'bundleIdentifier', 'iconIdentifier']) {
+        const v = icon ? read(icon, sel) : null;
+        if (v && typeof v === 'string' && /^[A-Za-z0-9.-]+$/.test(v)) return v;
+      }
+    } catch (_) {}
+    return '';
+  }
+  function withApply(base) {
+    if (!config || !config.enabled || inApp()) return base;
+    const items = toList(base);
+    for (const it of items) if (typeOf(it) === SHORTCUT) return base;
+    const item = shortcutItem(); if (!item) return base;
+    let arr = null;
+    try {
+      arr = base ? klass('NSMutableArray').arrayWithArray_(base) : klass('NSMutableArray').array();
+      if (arr) arr.addObject_(item);
+    } catch (_) { arr = null; }
+    return arr || base;
+  }
+  function activateApply(item, iconView) {
+    if (typeOf(item) !== SHORTCUT) return false;
+    const bundle = appBundleOf(iconView);
+    after(0.05, () => safe(() => applyForApp(bundle)));
+    return true;
+  }
+  function applyForApp(bundle) {
+    if (!bundle) { log('Backdrop: Apply Backdrop works on an app icon'); return; }
+    if (!appAdded(bundle)) addAppFor(bundle);
+    const info = installedApps().find(a => a.id === bundle);
+    const name = info ? info.name : bundle;
+    after(0.45, () => safe(() => showApplyDialog(name, bundle)));
+  }
+  function hookShortcuts() {
+    if (hookedShortcuts || inApp()) return;
+    const P = 'SBHIconViewApplicationShortcutsContextMenuProvider';
+    let done = false;
+    if (klass(P)) {
+      try {
+        hook(P, 'effectiveApplicationShortcutItemsForIconView:', (self, orig, iconView) => {
+          const base = orig(iconView);
+          try { return withApply(base, iconView); } catch (error) { note(error); return base; }
+        });
+        done = true;
+      } catch (error) { note(error); }
+      try {
+        hook(P, 'shouldActivateApplicationShortcutItem:atIndex:forIconView:', (self, orig, item, index, iconView) => {
+          try { if (activateApply(item, iconView)) return false; } catch (error) { note(error); }
+          return orig(item, index, iconView);
+        });
+      } catch (error) { note(error); }
+    }
+    try {
+      hook('SBIconView', 'applicationShortcutItems', (self, orig) => {
+        const base = orig();
+        try { return withApply(base, self); } catch (error) { note(error); return base; }
+      });
+      done = true;
+    } catch (_) {}
+    hookedShortcuts = done;
+    if (done) log('Backdrop: Apply Backdrop is in the app menu');
+  }
+  function para(parent, str, frame, size, color) {
+    const l = klass('UILabel').alloc().initWithFrame_(frame);
+    l.setFont_(font(size, 0)); l.setText_(str); l.setTextColor_(rgba(color, 1));
+    if (has(l, 'setNumberOfLines:')) l.setNumberOfLines_(0);
+    if (has(l, 'setLineBreakMode:')) l.setLineBreakMode_(0);
+    l.setUserInteractionEnabled_(false);
+    parent.addSubview_(l);
+    return l;
+  }
+  function showApplyDialog(name, bundle) {
+    if (panel) closePanel();
+    const h = home();
+    if (!h) { log('Backdrop: open the Home Screen to see the Inject steps'); return; }
+    if (h.controller && h.controller.presentedViewController && h.controller.presentedViewController()) return;
+    const ctl = klass('UIViewController').alloc().init();
+    if (!ctl) return;
+    setupActions();
+    ctl.setModalPresentationStyle_(0);
+    if (has(ctl, 'setModalInPresentation:')) ctl.setModalInPresentation_(true);
+    const view = ctl.view();
+    view.setFrame_([0, 0, viewW, viewH]);
+    panel = { ctl, view, actions: [], scroll: null, mode: 'apply' };
+    h.controller.presentViewController_animated_completion_(ctl, true, null);
+    after(0.03, () => safe(() => { if (panel && panel.ctl === ctl) renderApply(name, bundle, true); }));
+    hideWin();
+  }
+  function renderApply(name, bundle, entrance) {
+    const P = panel; if (!P) return;
+    const st = settings(), pal = THEME[st.theme], W = viewW, H = viewH, M = 16, cw = W - M * 2;
+    if (P.scroll) safe(() => P.scroll.removeFromSuperview());
+    preview = null; P.actions = [];
+    P.view.setBackgroundColor_(rgba(pal.bg, 1));
+    const scroll = klass('UIScrollView').alloc().initWithFrame_([0, 0, W, H]);
+    scroll.setShowsVerticalScrollIndicator_(false);
+    scroll.setBackgroundColor_(rgba(pal.bg, 1));
+    P.view.addSubview_(scroll); P.scroll = scroll;
+    const top = safeTop + 8;
+    text(scroll, 'Apply Backdrop', [M + 6, top, W - 130, 40], 30, 0.4, pal.on);
+    text(scroll, name, [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
+    pill(scroll, [W - M - 78, top + 12, 78, 40], 'Done', pal.accent, pal.onAccent, closePanel);
+    let y = top + 86;
+    const c = card(scroll, [M, y, cw, 452], pal);
+    text(c, 'One more step', [22, 16, cw - 44, 28], 20, 0.3, pal.on);
+    para(c, 'Backdrop is now listed for ' + name + '. It starts working inside the app after you Inject it in JinSB:',
+      [22, 52, cw - 44, 84], 14, pal.onVar);
+    para(c, '1. Open JinSB and go to the Apps tab.\n2. Find ' + name + ' in the list.\n3. Tap Inject.',
+      [22, 146, cw - 44, 92], 15, pal.on);
+    const box = klass('UIView').alloc().initWithFrame_([14, 250, cw - 28, 128]);
+    box.setBackgroundColor_(rgba(pal.surface2, 1)); round(box, 20);
+    c.addSubview_(box);
+    para(box, 'The gesture stays in the app until it is closed. After a respring, tap Inject again. Until then Backdrop keeps working on the Home Screen.',
+      [16, 12, cw - 60, 104], 13.5, pal.onVar);
+    pill(c, [14, 392, cw - 28, 44], 'Backdrop settings', pal.surface2, pal.accent,
+      () => { closePanel(); after(0.45, () => safe(openPanel)); });
+    scroll.setContentSize_([W, Math.max(H, y + 452 + 30)]);
+    if (entrance) {
+      scroll.setAlpha_(0);
+      tween(280, e => { scroll.setAlpha_(e); scroll.setFrame_([0, mix(26, 0, e), W, H]); }, easeOut);
+    }
+  }
+
   // ---------- start ----------
   function onSettings() {
-    const raw = pref('openSettings');
-    if (!panel && /^open$/i.test(String(raw == null ? '' : raw).trim())) after(0.05, () => safe(openPanel));
     config = settings();
     if (!switched || !config.enabled) { hideAll(); return; }
     probe();
@@ -916,6 +1052,7 @@
   function start() {
     if (!storePath) loadLocal();
     setupActions();
+    hookShortcuts();
     config = settings();
     if (!stopProbe) stopProbe = every(0.5, () => safe(probe));
     safe(probe);

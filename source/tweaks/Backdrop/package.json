@@ -4,7 +4,7 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Gestures",
-  "description": "Android-style back gesture for iOS: swipe in from either screen edge, drag the Material 3 Expressive cookie along the edge and let go to go back. Works on the Home Screen and in any app you add from the Backdrop settings screen.",
+  "description": "Android-style back gesture for iOS. Swipe in from either screen edge and the Material 3 Expressive cookie follows your finger; let go to go back. Long-press any app on the Home Screen and tap Apply Backdrop to add the gesture to that app through JinSB.",
   "prefs": [
     {
       "key": "enabled",
@@ -49,17 +49,8 @@
       "default": "Dark"
     },
     {
-      "key": "openSettings",
-      "title": "Backdrop settings",
-      "kind": "choice",
-      "options": [
-        "Open"
-      ],
-      "default": ""
-    },
-    {
-      "key": "credit",
-      "title": "Material 3 Expressive back gesture by VityaIG1. Open Backdrop settings to tune the gesture, appearance and apps.",
+      "key": "tutorial",
+      "title": "How to use Backdrop: swipe in from the left or right screen edge and let go to go back. To use the gesture inside an app, long-press the app on the Home Screen, tap Apply Backdrop, then open JinSB, go to Apps, find the app and tap Inject. The gesture stays in the app until it is closed; after a respring, Inject again. Sensitivity, edge, cookie animation and theme are the settings above. Made by VityaIG1.",
       "kind": "note"
     }
   ]

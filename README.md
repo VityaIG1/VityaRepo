@@ -35,11 +35,11 @@ Hold any Tilcayo and tap **Star on GitHub** to open VityaRepo. This does not sta
 
 ![Backdrop icon](repo/icons/com.vityaig1.backdrop.png)
 
-A Material 3 Expressive back gesture for SpringBoard. Drag inward from the left or right screen edge: a round nine-lobed cookie with an arrow grows at the edge where the swipe began, leans a little inward as you drag and pulses when the gesture is armed. Letting go past the threshold runs **back** — it closes an open folder, leaves the App Switcher or returns to the previous Home Screen page. Letting go earlier springs the cookie back to the edge.
+A Material 3 Expressive back gesture. Swipe in from the left or right screen edge and a cookie with an arrow appears beside the edge; let go past the threshold to go **back** — it closes an open folder, leaves the App Switcher or returns to the previous Home Screen page. Letting go earlier springs the cookie back.
 
-Open **Backdrop settings → Open** in the tweak's settings for a Material settings screen with a live preview: turn the gesture on or off, tune sensitivity (20–100%), pick the edge to swipe from (both, left or right), switch the cookie animation off, choose the Light or Dark theme, and open **Show all installed apps** to add Backdrop to an app and then Inject it in JinSB.
+**Inside an app.** Long-press an app on the Home Screen, tap **Apply Backdrop**, then open JinSB, go to **Apps**, find the app and tap **Inject**. The gesture stays in that app until it is closed; after a respring, Inject again. The tutorial is also at the bottom of the tweak's settings in JinSB.
 
-JinSB runs a source tweak inside SpringBoard, so this gesture handles the system interfaces there; a gesture inside a third-party app needs a separate package with that app's bundle id.
+The settings in JinSB — **Enable back gesture**, **Gesture sensitivity**, **Swipe from edge**, **Cookie animation** and **Theme** — apply at once, without an Inject.
 
 ## Updating and troubleshooting
 
