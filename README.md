@@ -15,13 +15,13 @@ A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**
 2. Install **Tilcayo** from the source, then enable the tweak in **Tweaks**.
 3. Tap **Inject** and return to the Home Screen.
 
-## Tilcayo 2.1
+## Tilcayo 2.2
 
 ![Tilcayo icon](repo/icons/com.vityaig1.tilcayo.png)
 
 | Play style | What Tilcayo does |
 | --- | --- |
-| **Dock mode** | Runs along the Dock, does flips, jumps across different icons, then comes back for a nap. Tap the cat to wake it if tap reactions are enabled. |
+| **Dock mode** | Runs along the Dock, does flips, jumps across different icons, climbs the walls sideways, lands on an icon and returns for a backflip. With a single app in the Dock, the cat walks up to it and eats it. Tap the cat to wake it if tap reactions are enabled. |
 | **Number of Tilcayos** | Set how many cats share your Home Screen, from one to ten. |
 | **Roaming** | Choose **Patrol** for back-and-forth runs, **DVD** for edge bounces, **Wander** for spontaneous turns, or **Aisles** to weave between icons and widgets. |
 

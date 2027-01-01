@@ -1,4 +1,4 @@
-// Tilcayo 2.1 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
+// Tilcayo 2.2 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
 //
 // How it works:
 //  * Every cat is the same kind of object: a state, a timer and (optionally) one movement.
@@ -122,7 +122,7 @@
     const c = { id, view, layer: view.layer(), x: mix(l, r, (0.13 + id * 0.37) % 1), y: mix(t, b, (0.33 + id * 0.19) % 0.9),
       state: 'idle', t0: now(), until: now() + 100 + id * 140, move: null, next: '', hops: [], seen: [],
       face: 1, dx: id % 2 ? -1 : 1, dy: 0.72, lane: id % 4, turnAt: 0, dashUntil: 0, moodAt: now() + between(4000, 8000),
-      hopAt: -Infinity, dropAt: -Infinity, tilt: 0, seat: null, frame: 'walk-0', shape: '', bed: null, zzz: null, asleep: false, sleptAt: -Infinity, placed: false };
+      hopAt: -Infinity, dropAt: -Infinity, tilt: 0, seat: null, frame: 'walk-0', shape: '', bed: null, zzz: null, asleep: false, sleptAt: -Infinity, placed: false, wall: '', wallStage: 0, afterWall: false, eatSide: 1, fromWall: '' };
     view.setCenter_([c.x, c.y]);
     return c;
   }
@@ -194,6 +194,7 @@
     const from = where(c), d = gap(from, to);
     c.move = null; [c.x, c.y] = from;
     c.next = next;
+    c.fromWall = c.state === 'wall' ? c.wall : '';
     travel(c, 'hop', [from, to], clamp(300 + d / (260 + config.speed * 0.6) * 1000, 400, 1300), clamp(size * 0.45 + d * 0.1, 24, 104));
   }
 
@@ -301,7 +302,7 @@
   }
   const dockPoint = (c, x = c.x) => [clamp(x, dock.left, dock.right), dock.y];
   function toDock(c) {
-    c.hops = []; c.seat = null;
+    c.hops = []; c.seat = null; c.wallStage = 0; c.afterWall = false; c.wall = ''; c.fromWall = '';
     if (!dock) { set(c, 'idle', 100); return; }
     const target = dockPoint(c);
     if (gap(where(c), target) < 6) { halt(c); [c.x, c.y] = target; c.view.setCenter_(target); set(c, 'idle', between(150, 500)); }
@@ -343,6 +344,21 @@
     else hop(c, dockPoint(c, between(dock.left, dock.right)), 'rest');
   }
 
+  // ---------- wall tricks ----------
+  const wallTilt = side => side === 'left' ? Math.PI / 2 : -Math.PI / 2;
+  function wallPoint(side) {
+    const low = points[2] + size * 1.3;
+    const high = Math.max(low + 1, (dock ? dock.top : points[3]) - size * 1.4);
+    return [side === 'left' ? points[0] : points[1], between(low, high)];
+  }
+  function startWall(c) {
+    if (!dock || pageMoving) { set(c, 'idle', 200); return; }
+    c.hops = []; c.seat = null; c.wallStage = 0; c.afterWall = true;
+    c.wall = random() < 0.5 ? 'left' : 'right';
+    hop(c, wallPoint(c.wall), 'wall');
+  }
+  const nextAction = c => { const r = random(); return r < 0.48 ? 'play' : r < 0.82 ? 'wall' : 'doze'; };
+
   // ---------- Dock snack ----------
   const EAT_MS = 3600, EAT_BITES = 8;
   function loneDockApp(exclude) {
@@ -358,12 +374,20 @@
     e.r = found.r;
     return e;
   }
+  function eatStand(r, from) {
+    const cx = r[0] + r[2] / 2, off = r[2] / 2 + size * 0.44;
+    let x = clamp(cx - off, dock.left, dock.right), side = 1;
+    if (cx - off < dock.left || (cx + off <= dock.right && Math.abs(cx + off - from) < Math.abs(x - from))) {
+      x = clamp(cx + off, dock.left, dock.right); side = -1;
+    }
+    return { x, side };
+  }
   function startEat(c, e) {
     if (!e) return false;
-    const target = clamp(e.r[0] + e.r[2] / 2, dock.left, dock.right);
-    const d = Math.abs(target - c.x);
-    c.seat = null; c.hops = [];
-    travel(c, 'eatGo', [[c.x, dock.y], [target, dock.y]], d < 3 ? 60 : clamp(240 + d / (120 + config.speed * 0.3) * 1000, 300, 1500));
+    const spot = eatStand(e.r, c.x);
+    c.seat = null; c.hops = []; c.afterWall = false; c.wallStage = 0; c.eatSide = spot.side;
+    const d = Math.abs(spot.x - c.x);
+    travel(c, 'eatGo', [[c.x, dock.y], [spot.x, dock.y]], d < 3 ? 60 : clamp(240 + d / (120 + config.speed * 0.3) * 1000, 300, 1500));
     return true;
   }
   function tryEat(c) {
@@ -402,8 +426,10 @@
       e.art.setHidden_(true);
       eat = { cat: c, art: e.art, copy, inner, rect: r, step: -1 };
       log('Tilcayo: Dock snack started');
-      c.x = clamp(r[0] + r[2] / 2, dock.left, dock.right); c.y = dock.y;
+      const spot = eatStand(r, c.x);
+      c.x = spot.x; c.y = dock.y; c.face = c.eatSide = spot.side;
       c.view.setCenter_([c.x, c.y]);
+      copy.setAlpha_(1);
       set(c, 'eat', EAT_MS);
     } catch (error) {
       if (copy) { try { copy.removeFromSuperview(); } catch (_) {} }
@@ -418,11 +444,7 @@
     const step = Math.floor(p * EAT_BITES);
     if (step === eat.step) return;
     eat.step = step;
-    const [l, t, w, h] = eat.rect, left = Math.max(0, 1 - step / EAT_BITES);
-    try {
-      eat.copy.setFrame_([l, t, w, Math.max(0.001, h * left)]);
-      if (eat.inner) eat.inner.setFrame_([0, 0, w, h]);
-    } catch (_) {}
+    try { eat.copy.setAlpha_(clamp(1 - ease(p), 0, 1)); } catch (_) {}
   }
   function fadeBack(view) {
     try {
@@ -454,22 +476,47 @@
     if (state === 'grab' || state === 'seated') return;
     if (state === 'eatGo') { beginEat(c); return; }
     if (state === 'eat') { endEat(true); set(c, 'rest', between(600, 1400)); return; }
-    if (state === 'doze') { set(c, 'sleep', between(4200, 9000)); return; }
-    if (state === 'sleep') { set(c, 'wake', 880); return; }
+    if (state === 'doze') { set(c, 'sleep', between(2600, 5200)); return; }
+    if (state === 'sleep') { set(c, 'wake', 780); return; }
     if (!config.dock) { roam(c); return; }
     if (!dock) { set(c, 'idle', 200); return; }
-    if (state !== 'hop' && state !== 'perch' && Math.abs(c.y - dock.y) > 5) { toDock(c); return; }
-    if (state === 'hop') set(c, c.next === 'perch' ? 'perch' : 'rest', c.next === 'perch' ? between(110, 240) : 220);
-    else if (state === 'perch') nextHop(c);
-    else if (state === 'walk') set(c, c.next || 'play', c.next === 'doze' ? 820 : 420);
-    else if (state === 'idle') { if (tryEat(c)) return; stroll(c, 'play'); }
+    if (state !== 'hop' && state !== 'perch' && state !== 'wall' && state !== 'flipDock' && Math.abs(c.y - dock.y) > 5) { toDock(c); return; }
+    if (state === 'hop') {
+      if (c.next === 'perch') set(c, 'perch', between(110, 240));
+      else if (c.next === 'wall') set(c, 'wall', between(300, 560));
+      else if (c.next === 'flipDock') { set(c, 'flipDock', 660); c.move = { points: [[c.x, c.y], [c.x, c.y]], lengths: [0, 0], t0: c.t0, ms: 660, arc: clamp(size * 0.85, 40, 104) }; animate(c); }
+      else set(c, 'rest', 220);
+    }
+    else if (state === 'perch') {
+      if (c.afterWall) { c.afterWall = false; hop(c, dockPoint(c, between(dock.left, dock.right)), 'flipDock'); }
+      else nextHop(c);
+    }
+    else if (state === 'wall') {
+      if (c.wallStage === 0) {
+        c.wallStage = 1;
+        const prev = c.wall;
+        c.wall = c.wall === 'left' ? 'right' : 'left';
+        hop(c, wallPoint(c.wall), 'wall');
+        c.fromWall = prev;
+      } else {
+        const pool = ledgePoints();
+        if (pool.length) hop(c, pool[Math.floor(random() * pool.length)], 'perch');
+        else { c.afterWall = false; hop(c, dockPoint(c, between(dock.left, dock.right)), 'flipDock'); }
+      }
+    }
+    else if (state === 'flipDock') { c.wallStage = 0; c.afterWall = false; set(c, 'rest', between(280, 620)); }
+    else if (state === 'walk') {
+      if (c.next === 'wall') { startWall(c); return; }
+      set(c, c.next || 'play', c.next === 'doze' ? 520 : 420);
+    }
+    else if (state === 'idle') { if (tryEat(c)) return; stroll(c, nextAction(c)); }
     else if (state === 'play') { set(c, 'flip', 640); c.move = { points: [[c.x, c.y], [c.x, c.y]], lengths: [0, 0], t0: c.t0, ms: 640, arc: clamp(size * 0.7, 32, 90) }; animate(c); }
     else if (state === 'flip') {
       c.hops = planParkour(c);
-      if (c.hops.length) nextHop(c); else set(c, 'doze', 820);
+      if (c.hops.length) nextHop(c); else set(c, 'doze', 520);
     }
-    else if (state === 'rest') { if (tryEat(c)) return; stroll(c, 'doze'); }
-    else set(c, 'idle', between(200, 700)); // wake and anything else
+    else if (state === 'rest') { if (tryEat(c)) return; stroll(c, nextAction(c)); }
+    else set(c, 'idle', between(160, 520)); // wake and anything else
   }
 
   // ---------- drawing ----------
@@ -490,9 +537,22 @@
     else if (state === 'flip') {
       const q = clamp((phase - 0.15) / 0.7, 0, 1), squash = 0.25 * wave(phase / 0.2) + 0.3 * wave((phase - 0.82) / 0.18);
       sx += squash * 0.9; sy -= squash; lift = size * squash * 0.4; tilt = c.face * 2 * Math.PI * ease(q);
+    } else if (state === 'flipDock') {
+      const q = clamp((phase - 0.15) / 0.7, 0, 1), squash = 0.25 * wave(phase / 0.2) + 0.3 * wave((phase - 0.82) / 0.18);
+      sx += squash * 0.9; sy -= squash; lift = size * squash * 0.4; tilt = -c.face * 2 * Math.PI * ease(q);
+    } else if (state === 'wall') {
+      const q = wave(phase), breathe = Math.sin(phase * Math.PI * 6) * 0.035;
+      tilt = wallTilt(c.wall) + (c.wall === 'left' ? -1 : 1) * 0.06 * q;
+      sx += 0.06 * q; sy -= 0.08 * q + breathe; lift = 0;
     } else if (state === 'hop') {
       const flight = wave((phase - 0.15) / 0.7), squash = 0.27 * wave(phase / 0.17) + 0.32 * wave((phase - 0.83) / 0.17);
       sx += squash + flight * 0.2; sy -= squash + flight * 0.1; lift = size * squash * 0.4; tilt = c.face * 0.45 * flight * (phase * 2 - 1);
+      if (c.next === 'wall') {
+        const from = c.fromWall ? wallTilt(c.fromWall) : 0;
+        tilt = mix(from, wallTilt(c.wall), ease(clamp((phase - 0.1) / 0.62, 0, 1)));
+      } else if (c.fromWall) {
+        tilt = wallTilt(c.fromWall) * (1 - ease(clamp((phase - 0.2) / 0.55, 0, 1)));
+      }
     } else if (state === 'doze' || state === 'sleep' || state === 'wake') {
       sleep = state === 'sleep' ? 1 : state === 'doze' ? ease(phase) : 1 - ease(phase);
       sx += 0.19 * sleep; sy -= 0.38 * sleep; lift = size * 0.16 * sleep;
@@ -693,7 +753,7 @@
     for (const c of cats) {
       c.hops = [];
       if (c.seat) unseat(c);
-      else if (config.dock && (c.state === 'perch' || (c.state === 'hop' && c.next === 'perch') || c.state === 'eat' || c.state === 'eatGo')) toDock(c);
+      else if (config.dock && (c.state === 'perch' || c.state === 'wall' || c.state === 'eat' || c.state === 'eatGo' || (c.state === 'hop' && (c.next === 'perch' || c.next === 'wall' || c.next === 'flipDock')))) toDock(c);
     }
   }
 
@@ -830,7 +890,7 @@
       if (!config.dock) resume();
       stopTick = every(1 / FPS, () => guarded(tick));
     } else if (moved && frozenAt === null) for (const c of cats) animate(c);
-    if (!ready) { ready = true; log('Tilcayo 2.1: Home Screen overlay ready'); }
+    if (!ready) { ready = true; log('Tilcayo 2.2: Home Screen overlay ready'); }
     return true;
   }
   function guarded(fn) {
@@ -922,7 +982,7 @@
   function react(c) {
     const T = now();
     if (c.state === 'doze' || c.state === 'sleep') { set(c, 'wake', 880); return; }
-    if (c.state === 'wake' || c.state === 'hop' || c.state === 'flip' || c.state === 'seated' || c.state === 'eat' || c.state === 'eatGo') return;
+    if (c.state === 'wake' || c.state === 'hop' || c.state === 'flip' || c.state === 'flipDock' || c.state === 'wall' || c.state === 'seated' || c.state === 'eat' || c.state === 'eatGo') return;
     c.hopAt = T;
     if (config.dock) { halt(c); set(c, 'play', 500); }
     else { halt(c); c.dashUntil = T + 1000; roam(c); }

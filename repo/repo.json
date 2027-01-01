@@ -5,12 +5,12 @@
   {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
-   "version": "2.1",
+   "version": "2.2",
    "author": "VityaIG1",
-   "description": "Bring up to ten Tilcayo cats to your Home Screen. Pick them up, sit them on icons, watch them roam, nap on the Dock, do parkour and nibble your sole Dock app. Ideas or feedback? Message @VityaV on Telegram.",
+   "description": "Bring up to ten Tilcayo cats to your Home Screen. Pick them up, sit them on icons, watch them roam, nap on the Dock, run up the walls and do parkour, and nibble your sole Dock app. Ideas or feedback? Message @VityaV on Telegram.",
    "section": "Home Screen",
-   "file": "packages/com.vityaig1.tilcayo-2.1.json",
-   "sha256": "d4e942fd415940b50bde71ed0a1a2388b903146f4891f8d4d197e24051ba1cb7",
+   "file": "packages/com.vityaig1.tilcayo-2.2.json",
+   "sha256": "3e5faf3da9dce1e0e8c1892fbda8ac91bde699fa94a0318c420dc0f740d5a92e",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],

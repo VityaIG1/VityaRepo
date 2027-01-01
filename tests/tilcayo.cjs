@@ -3,7 +3,7 @@ const entry = JSON.parse(fs.readFileSync('repo/repo.json')).packages.find(p => p
 assert(entry, 'Tilcayo is in the catalog');
 const src = JSON.parse(fs.readFileSync('source/tweaks/Tilcayo/package.json'));
 assert.equal(entry.version, src.version);
-assert.equal(entry.version, '2.1');
+assert.equal(entry.version, '2.2');
 const bytes = fs.readFileSync('repo/' + entry.file);
 assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'), entry.sha256);
 assert.deepEqual(fs.readFileSync('repo/' + entry.icon), fs.readFileSync('source/tweaks/Tilcayo/icon.png'));
@@ -38,4 +38,6 @@ assert.deepEqual([dockMode.kind, dockMode.default], ['switch', true], 'Dock mode
 assert(!pkg.prefs.some(p => p.key === 'dock'), 'old Dock key is gone');
 assert(script.includes('function beginEat') && script.includes("'eatGo'") && script.includes('function endEat'), 'Dock snack code is present');
 assert(!pkg.prefs.some(p => /eat|snack/i.test(p.key + ' ' + p.title)), 'Dock snack has no settings switch');
-console.log('Tilcayo 2.1: catalog, checksum, settings, assets, Dock snack and script syntax OK');
+assert(script.includes('function startWall') && script.includes("'wall'") && script.includes('flipDock'), 'wall tricks are present');
+assert(script.includes('function eatStand'), 'cat eats beside the icon');
+console.log('Tilcayo 2.2: catalog, checksum, settings, assets, Dock snack, wall tricks and script syntax OK');
