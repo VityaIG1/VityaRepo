@@ -98,6 +98,11 @@
       "max": 240,
       "step": 5,
       "default": 100
+    },
+    {
+      "key": "contact",
+      "title": "Got any ideas? Contact me on telegram: @VityaV",
+      "kind": "note"
     }
   ]
 }
