@@ -555,13 +555,11 @@
     if (!actions) return false;
     if (!strips) {
       const make = () => {
-        const C = klass('SBFTouchPassThroughWindow') || klass('UIWindow');
+        // A plain UIWindow: SBFTouchPassThroughWindow lets touches through, so a recogniser on it never fires.
+        const C = klass('UIWindow');
         if (!C) return null;
         let w = null;
-        try {
-          if (has(C, 'initWithWindowScene:role:debugName:')) w = C.alloc().initWithWindowScene_role_debugName_(scene, null, 'Backdrop');
-        } catch (_) {}
-        if (!w) { try { w = C.alloc().initWithWindowScene_(scene); } catch (_) {} }
+        try { w = C.alloc().initWithWindowScene_(scene); } catch (_) {}
         if (!w) {
           w = C.alloc().initWithFrame_([0, 0, 1, 1]);
           if (w && scene && has(w, 'setWindowScene:')) w.setWindowScene_(scene);
