@@ -3,28 +3,6 @@
  "description": "Tweaks for jinsb on iOS 27 by VityaIG1.",
  "packages": [
   {
-   "id": "com.vityaig1.appresolution",
-   "name": "AppResolution",
-   "version": "1.0",
-   "author": "VityaIG1",
-   "description": "Save and copy a window size from the Home Screen. Size changes use a separate app package.",
-   "section": "Home Screen",
-   "file": "packages/com.vityaig1.appresolution-1.0.json",
-   "sha256": "8c88a187e9fac74802302c46f7ef5cecd749af36da0628b8199384a6ed59fd17",
-   "icon": "icons/com.vityaig1.appresolution.png"
-  },
-  {
-   "id": "com.vityaig1.appresolution.telegram",
-   "name": "AppResolution for Telegram",
-   "version": "1.0",
-   "author": "VityaIG1",
-   "description": "Fits Telegram visually to a custom width and height. Does not change render resolution.",
-   "section": "Apps",
-   "app": "ph.telegra.Telegraph",
-   "file": "packages/com.vityaig1.appresolution.telegram-1.0.json",
-   "sha256": "595cf9647cb977a80030a08133467c9e376f7712735f70cabc7a6d2f63df3578"
-  },
-  {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
    "version": "1.2",

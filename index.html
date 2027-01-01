@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VityaRepo — источник твиков для jinsb</title>
-<meta name="description" content="Источник твиков для jinsb на iOS 27.0–27.2.1: AppResolution и Tilcayo.">
+<meta name="description" content="Tilcayo — кот на домашнем экране. Источник VityaRepo для jinsb на iOS 27.0–27.2.1.">
 <meta name="theme-color" content="#f2f2f7">
 <style>
 *,*::before,*::after{box-sizing:border-box}
@@ -40,21 +40,7 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
 .btn.ghost:hover{background:#fff}
 .btn.small{min-height:40px;padding:0 14px;font-size:14px}
 
-.phone-wrap{display:grid;justify-items:center;gap:14px}
-.phone{width:min(236px,68vw);aspect-ratio:9/19;border-radius:42px;padding:9px;background:#0c0c0f;box-shadow:0 0 0 1px #2a2a30,var(--shadow);flex:none}
-.screen{position:relative;height:100%;border-radius:34px;overflow:hidden;display:flex;flex-direction:column;background:
-  radial-gradient(120% 70% at 20% 0%,#dfe7f5 0%,transparent 60%),
-  radial-gradient(90% 60% at 90% 100%,#cdd8ee 0%,transparent 55%),#e8ecf3}
-.status{display:flex;justify-content:space-between;align-items:center;padding:12px 20px 0;font:600 10px/1 var(--sans);color:#3c3c43}
-.status .sig{letter-spacing:.06em;opacity:.85}
-.stage{flex:1;display:grid;place-items:center;padding:10px 0 16px;min-height:0}
-.win{width:86%;aspect-ratio:1;display:grid;place-items:center;background:#fff;border-radius:14px;box-shadow:0 6px 18px -8px rgba(20,28,48,.45);transition:width .35s ease,aspect-ratio .35s ease,height .35s ease,border-radius .35s ease}
-.win span{font:500 10px/1 var(--mono);color:var(--muted)}
-.win.full{width:100%;height:100%;aspect-ratio:auto;border-radius:0}
-.chips{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
-.chip{min-height:36px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);font:500 13px/1 var(--mono);cursor:pointer}
-.chip.is-on{background:var(--blue);border-color:var(--blue);color:#fff}
-.cap{margin:0;font-size:13px;color:var(--muted);text-align:center;max-width:34ch}
+.hero-art{display:block;width:min(220px,54vw);max-width:100%;height:auto;margin:0 auto;border-radius:22%;box-shadow:var(--shadow)}
 
 .block{padding:38px 0}
 .block h2{margin:0 0 16px;font-size:clamp(21px,3.6vw,26px);letter-spacing:-.02em}
@@ -74,7 +60,6 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
 .list{margin:16px 0 0;padding:0;list-style:none;display:grid;gap:9px;font-size:15px;color:#33333a}
 .list li{display:grid;grid-template-columns:96px 1fr;gap:12px}
 .list b{font-weight:600;color:var(--ink)}
-.status-note{margin:16px 0 0;padding-top:14px;border-top:1px solid var(--line);font-size:13.5px;color:var(--muted)}
 .ver{font:500 14px/1 var(--mono);color:var(--muted);padding-left:6px;vertical-align:middle}
 
 .foot{border-top:1px solid var(--line);margin-top:26px;padding:26px 0 40px;font-size:13.5px;color:var(--muted);display:grid;gap:6px}
@@ -101,26 +86,13 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
   <section class="hero">
     <div>
       <h1>Свой источник твиков для jinsb</h1>
-      <p class="lead">AppResolution меняет видимую область Telegram. Tilcayo гуляет по домашнему экрану и затемняет уголки иконок рядом с собой.</p>
+      <p class="lead">Tilcayo гуляет по домашнему экрану, оставляет следы лап и иногда засыпает на доке.</p>
       <div class="actions">
         <a class="btn" href="#add">Как подключить</a>
-        <a class="btn ghost" href="#tweak">Твики</a>
+        <a class="btn ghost" href="#tilcayo">Tilcayo</a>
       </div>
     </div>
-    <div class="phone-wrap">
-      <div class="phone" role="img" aria-label="Приложение с разрешением 1080 на 1080 на экране iPhone">
-        <div class="screen">
-          <div class="status"><span>9:41</span><span class="sig">5G ▮▮▮</span></div>
-          <div class="stage"><div class="win" id="win"><span id="winsize">1080×1080</span></div></div>
-        </div>
-      </div>
-      <div class="chips" role="group" aria-label="Разрешение приложения">
-        <button class="chip is-on" type="button" data-ar="1/1" data-label="1080×1080">1080×1080</button>
-        <button class="chip" type="button" data-ar="3/2" data-label="1620×1080">1620×1080</button>
-        <button class="chip" type="button" data-ar="full" data-label="Полный экран">Reset</button>
-      </div>
-      <p class="cap">макет: как меняется видимая область</p>
-    </div>
+    <img class="hero-art" src="repo/icons/com.vityaig1.tilcayo.png" width="220" height="220" alt="Tilcayo на синем фоне">
   </section>
 
   <section class="block" id="add">
@@ -132,31 +104,9 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
     <ol class="steps">
       <li>Открой jinsb и перейди на вкладку Sources.</li>
       <li>Нажми «+» и вставь адрес источника.</li>
-      <li>Установи нужный твик. Tilcayo и AppResolution включаются во вкладке Tweaks, пакет Telegram — во вкладке Apps.</li>
+      <li>Установи Tilcayo и включи его во вкладке Tweaks.</li>
     </ol>
     <p class="note">Если jinsb просит адрес папки, а не файла, вставь <code>https://vityaig1.github.io/VityaRepo/repo</code>.</p>
-  </section>
-
-  <section class="block" id="tweak">
-    <h2>AppResolution <span class="ver">1.0</span></h2>
-    <div class="card">
-      <div class="tweak-head">
-        <img class="appicon" src="repo/icons/com.vityaig1.appresolution.png" width="56" height="56" alt="Иконка AppResolution">
-        <div>
-          <h3>AppResolution</h3>
-          <p class="sub">VityaIG1 · Home Screen · iOS 27</p>
-        </div>
-        <span class="badge">в источнике</span>
-      </div>
-      <ul class="list">
-        <li><b>Меню</b><span>долгое нажатие на иконку приложения → AppResolution</span></li>
-        <li><b>Формат</b><span><code>WIDTHxHEIGHT</code> — <code>1080x1080</code> или <code>1080:1080</code>; разделитель в середине обязателен</span></li>
-        <li><b>Apply</b><span>сохраняет и копирует размер для настройки в JinSB</span></li>
-        <li><b>Telegram</b><span>JinSB → Apps → Telegram → AppResolution for Telegram: заполни Viewport, нажми Inject и открой Telegram</span></li>
-        <li><b>Полный экран</b><span>очисти Viewport или выключи пакет Telegram</span></li>
-      </ul>
-      <p class="status-note">Если установлена 1.1, удали её и установи 1.0 заново. Область Telegram — эксперимент: фактическое разрешение рендера не меняется.</p>
-    </div>
   </section>
 
   <section class="block" id="tilcayo">
@@ -180,25 +130,12 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
   </section>
 
   <footer class="foot">
-    <p>AppResolution написана с нуля по идее AppData от Fouad Raheb. Исходник твика — в папке <code>source/tweaks/AppResolution</code>.</p>
     <p>VityaRepo · 2027</p>
   </footer>
 
 </main>
 
 <script>
-var win = document.getElementById('win'), label = document.getElementById('winsize');
-Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (chip) {
-  chip.addEventListener('click', function () {
-    Array.prototype.forEach.call(document.querySelectorAll('.chip'), function (other) {
-      other.classList.toggle('is-on', other === chip);
-    });
-    var ar = chip.dataset.ar;
-    label.textContent = chip.dataset.label;
-    win.classList.toggle('full', ar === 'full');
-    if (ar !== 'full') win.style.aspectRatio = ar;
-  });
-});
 var copyBtn = document.getElementById('copy'), url = document.getElementById('url');
 copyBtn.addEventListener('click', async function () {
   var text = url.textContent.trim();
