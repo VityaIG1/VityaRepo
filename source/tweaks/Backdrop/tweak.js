@@ -1,8 +1,10 @@
 // Backdrop 1.0 — a Material 3 Expressive edge-swipe back gesture for JinSB.
 //
 // How it works:
-//  * A clear UIWindow sits just above the Home Screen and takes only the touches that start in the chosen
-//    edge strip: its view answers nil from hitTest:withEvent: everywhere else, so icons keep working.
+//  * Two narrow clear UIWindows (level 1099) sit along the left and right screen edges, below the status bar and
+//    above the Dock safe area. Each one carries a UIPanGestureRecognizer and takes every touch that starts on it;
+//    the rest of the screen stays untouched, so icons and page swipes keep working.
+//  * A separate full-screen clear window (level 100000000, user interaction off) draws the drop above everything.
 //  * Dragging inward grows a glass teardrop with an arrow at the edge. The drop follows the finger and
 //    stretches with the distance and the speed of the drag.
 //  * Letting go past the threshold runs "back": it closes an open folder, leaves the App Switcher or turns
@@ -49,8 +51,37 @@
 
   // ---------- preferences ----------
   const SIDES = ['Both', 'Left', 'Right'];
+  const local = Object.create(null);
+  let storePath = '';
+  function loadLocal() {
+    try {
+      let dir = String(pref('_documents') || ''); if (!dir) return;
+      dir = dir.replace(/\/Documents$/, '/Library/Backdrop');
+      try {
+        const fm = klass('NSFileManager').defaultManager();
+        if (fm && has(fm, 'createDirectoryAtPath:withIntermediateDirectories:attributes:error:'))
+          fm.createDirectoryAtPath_withIntermediateDirectories_attributes_error_(dir, true, null, null);
+      } catch (_) {}
+      storePath = dir + '/settings.plist';
+      const d = klass('NSDictionary').dictionaryWithContentsOfFile_(storePath);
+      if (d) for (const k of ['enabled', 'sensitivity', 'side', 'animation', 'theme']) {
+        const v = read(d, 'objectForKey:', k); if (v == null) continue;
+        local[k] = typeof v === 'object' && has(v, 'description') ? String(v.description()) : v;
+      }
+    } catch (_) {}
+  }
+  function saveLocal() {
+    if (!storePath) return;
+    try {
+      const d = klass('NSMutableDictionary').dictionary();
+      for (const k of Object.keys(local)) d.setObject_forKey_(local[k], k);
+      read(d, 'writeToFile:atomically:', storePath, true);
+    } catch (_) {}
+  }
+  function setPref(k, v) { local[k] = v; saveLocal(); }
+  function prefRaw(k) { const v = (k in local) ? local[k] : pref(k); return v == null ? '' : String(v).trim(); }
   function settings() {
-    const raw = k => { const v = pref(k); return v == null ? '' : String(v).trim(); };
+    const raw = k => prefRaw(k);
     const flag = (k, fallback) => { const v = raw(k); return v === '' ? fallback : !/^(false|0|no|off)$/i.test(v); };
     const num = (k, fallback, lo, hi) => { const v = raw(k), n = Number(v); return v !== '' && Number.isFinite(n) ? clamp(n, lo, hi) : fallback; };
     return {
@@ -81,7 +112,7 @@
   // ---------- state ----------
   let switched = true;          // the tweak's switch in JinSB
   let config = null;
-  let win = null, touchView = null, layers = null;
+  let win = null, layers = null, strips = null;
   let viewW = 0, viewH = 0, safeTop = 0, safeBottom = 0;
   let g = null;                 // the running gesture
   let driver = null, tweens = [], hapticGen = null;
@@ -142,7 +173,7 @@
       l.setHidden_(true); l.setOpacity_(0);
       L[key] = l;
     }
-    const parent = read(touchView, 'layer') || read(win, 'layer');
+    const parent = read(win, 'layer');
     if (!parent) return null;
     parent.addSublayer_(L.ring); parent.addSublayer_(L.drop); parent.addSublayer_(L.arrow);
     return L;
@@ -240,32 +271,14 @@
       read(hapticGen, 'impactOccurred');
     });
   }
-  function capturePoint(point) {
-    if (!config || !config.enabled) return false;
-    if (!Array.isArray(point) || point.length < 2) return false;
-    const x = point[0], y = point[1];
-    if (!(x >= 0 && x <= viewW + 0.5 && y >= -0.5 && y <= viewH + 0.5)) return false;
-    const edge = edgeWidth();
-    if (x <= edge && (config.side === 'Both' || config.side === 'Left')) return true;
-    if (x >= viewW - edge && (config.side === 'Both' || config.side === 'Right')) return true;
-    return false;
-  }
-  function pointOf(self, touches) {
-    try {
-      const t = has(touches, 'anyObject') ? touches.anyObject() : null;
-      if (!t || !has(t, 'locationInView:')) return null;
-      const p = t.locationInView_(self);
-      return Array.isArray(p) && p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]) ? [p[0], p[1]] : null;
-    } catch (_) { return null; }
-  }
-  function touchBegan(self, touches) {
+  function stripWidth() { return clamp(edgeWidth() + 6, 26, 48); }
+  function stripTop() { return Math.max(84, safeTop + 44); }
+  function stripBottom() { return Math.max(44, safeBottom + 10); }
+  function beginGesture(fromLeft, p) {
     if (g || !config || !config.enabled) return;
-    const p = pointOf(self, touches); if (!p) return;
-    const left = p[0] <= edgeWidth(), sideR = !left && p[0] >= viewW - edgeWidth();
-    if (!left && !sideR) return;
-    if (left && config.side === 'Right') return;
-    if (sideR && config.side === 'Left') return;
-    const dir = left ? 1 : -1, edge = left ? 0 : viewW, R = dropRadius();
+    if (fromLeft && config.side === 'Right') return;
+    if (!fromLeft && config.side === 'Left') return;
+    const dir = fromLeft ? 1 : -1, edge = fromLeft ? 0 : viewW, R = dropRadius();
     g = {
       dir, edge, draw: !!config.animation, x0: p[0], y0: p[1], fx: p[0], fy: p[1], lx: p[0], lt: now(), v: 0,
       cx: edge + dir * R * 0.62, cy: clamp(p[1], safeTop + R * 1.1, viewH - safeBottom - R * 1.1),
@@ -284,28 +297,28 @@
     if (!g.armed && g.p >= 1) { g.armed = true; g.armT = t; haptic(1); }
     else if (g.armed && g.p < 0.92) g.armed = false;
   }
-  function touchMoved(self, touches) { const p = g ? pointOf(self, touches) : null; if (p) update(p); }
-  function touchEnded(self, touches) {
-    if (!g || g.phase !== 'drag') return;
-    const p = pointOf(self, touches); if (p) update(p);
-    if (g.phase === 'drag' && g.p) release(g.armed || g.p >= 1);
-  }
-  function touchCancelled() { if (g && g.phase === 'drag') release(false); }
   function release(commit) {
     const t = now();
     g.phase = commit ? 'commit' : 'cancel'; g.rt = t; g.c0 = g.cx; g.a0 = g.alpha; g.p0 = g.p;
     if (!g.draw) { if (commit) safe(performBack); finishGesture(); return; }
     if (commit) { g.armed = true; g.armT = g.armT || t; safe(performBack); }
   }
-  function makeTouchView() {
-    if (typeof newClass !== 'function') return null;
-    return newClass('VIGBackdropTouchView', 'UIView', {
-      'hitTest:withEvent:': ['@@:{CGPoint=dd}@', (self, orig, point) => { try { return capturePoint(point) ? self : null; } catch (error) { note(error); return null; } }],
-      'touchesBegan:withEvent:': ['v@:@@', (self, orig, touches) => safe(() => touchBegan(self, touches))],
-      'touchesMoved:withEvent:': ['v@:@@', (self, orig, touches) => safe(() => touchMoved(self, touches))],
-      'touchesEnded:withEvent:': ['v@:@@', (self, orig, touches) => safe(() => touchEnded(self, touches))],
-      'touchesCancelled:withEvent:': ['v@:@@', (self, orig) => safe(touchCancelled)]
-    });
+  function onPan(sender) {
+    if (!strips || !config) return;
+    const view = read(sender, 'view'), left = !!view && same(view, strips.left);
+    if (!left && !(view && same(view, strips.right))) return;
+    const st = Number(read(sender, 'state'));
+    const lp = read(sender, 'locationInView:', view);
+    if (!Array.isArray(lp) || lp.length < 2) return;
+    const p = [left ? Number(lp[0]) : viewW - stripWidth() + Number(lp[0]), stripTop() + Number(lp[1])];
+    if (st === 1) {
+      const tr = read(sender, 'translationInView:', view);
+      const tx = Array.isArray(tr) ? Number(tr[0]) || 0 : 0, ty = Array.isArray(tr) ? Number(tr[1]) || 0 : 0;
+      beginGesture(left, [p[0] - tx, p[1] - ty]);
+    }
+    else if (st === 2) { if (g) update(p); }
+    else if (st === 3) { if (g && g.phase === 'drag') { update(p); if (g && g.phase === 'drag' && g.p) release(g.armed || g.p >= 1); } }
+    else if (st >= 4) { if (g && g.phase === 'drag') release(false); }
   }
 
   // ---------- what "back" does ----------
@@ -382,6 +395,7 @@
     const h = home();
     if (!h) { hideWin(); return; }
     if (!ensureWin(h)) return;
+    if (!ensureStrips(h)) return;
     if (win.isHidden()) win.setHidden_(false);
     if (!ready) { ready = true; log('Backdrop 1.0: ready'); }
   }
@@ -391,30 +405,56 @@
     viewW = Number(b[2]) || viewW; viewH = Number(b[3]) || viewH;
     if (Array.isArray(si) && si.length === 4) { safeTop = Number(si[0]) || 0; safeBottom = Number(si[2]) || 0; }
     if (!win) {
-      const ViewClass = makeTouchView();
-      if (!ViewClass) { note(new Error('a custom view class is not available here')); return false; }
-      touchView = ViewClass.alloc().initWithFrame_([0, 0, viewW, viewH]);
-      touchView.setBackgroundColor_(klass('UIColor').clearColor());
-      touchView.setMultipleTouchEnabled_(false);
       win = klass('UIWindow').alloc().initWithFrame_([0, 0, viewW, viewH]);
       win.setBackgroundColor_(klass('UIColor').clearColor());
       win.setOpaque_(false);
+      if (has(win, 'setUserInteractionEnabled:')) win.setUserInteractionEnabled_(false);
       if (h.scene && has(win, 'setWindowScene:')) win.setWindowScene_(h.scene);
-      const host = read(h.root, 'window'), lvl = Number(read(host, 'windowLevel'));
-      win.setWindowLevel_((Number.isFinite(lvl) ? lvl : 0) + 10);
-      win.addSubview_(touchView);
+      win.setWindowLevel_(100000000);
       win.setHidden_(true);
       layers = makeLayers();
       if (!layers) return false;
     } else if (viewW !== win.bounds()[2] || viewH !== win.bounds()[3]) {
-      win.setFrame_([0, 0, viewW, viewH]); touchView.setFrame_([0, 0, viewW, viewH]);
+      win.setFrame_([0, 0, viewW, viewH]);
       for (const key of ['ring', 'drop', 'arrow']) layers[key].setFrame_([0, 0, viewW, viewH]);
     }
+    return true;
+  }
+  // Two narrow windows along the screen edges hold the pan recognisers: a strip takes every touch that starts on it.
+  function ensureStrips(h) {
+    if (!actions) return false;
+    if (!strips) {
+      const make = () => {
+        const w = klass('UIWindow').alloc().initWithFrame_([0, 0, 1, 1]);
+        if (!w) return null;
+        w.setBackgroundColor_(klass('UIColor').clearColor());
+        if (has(w, 'setOpaque:')) w.setOpaque_(false);
+        if (h.scene && has(w, 'setWindowScene:')) w.setWindowScene_(h.scene);
+        w.setWindowLevel_(1099);
+        const Pan = klass('UIPanGestureRecognizer'), pan = Pan ? Pan.alloc().initWithTarget_action_(actions, 'vigBackdropPan:') : null;
+        if (pan) {
+          if (has(pan, 'setMaximumNumberOfTouches:')) pan.setMaximumNumberOfTouches_(1);
+          if (has(pan, 'setDelaysTouchesBegan:')) pan.setDelaysTouchesBegan_(false);
+          w.addGestureRecognizer_(pan);
+        }
+        w.setHidden_(true);
+        return w;
+      };
+      const left = make(), right = make();
+      if (!left || !right) { note(new Error('edge strips are not available here')); return false; }
+      strips = { left, right };
+    }
+    const w = stripWidth(), top = stripTop(), hgt = Math.max(80, viewH - top - stripBottom());
+    strips.left.setFrame_([0, top, w, hgt]);
+    strips.right.setFrame_([viewW - w, top, w, hgt]);
+    strips.left.setHidden_(config.side === 'Right');
+    strips.right.setHidden_(config.side === 'Left');
     return true;
   }
   function hideWin() {
     if (g) { g = null; hideLayers(); }
     if (win && !win.isHidden()) win.setHidden_(true);
+    if (strips) { strips.left.setHidden_(true); strips.right.setHidden_(true); }
   }
   function hideAll() { closePanel(); hideWin(); stopDriver(); }
 
@@ -424,7 +464,8 @@
     if (actions || typeof newClass !== 'function') return;
     try {
       const C = newClass('VIGBackdropActions', 'NSObject', {
-        [ACTION]: ['v@:@', (self, orig, sender) => after(0.001, () => safe(() => dispatch(sender)))]
+        [ACTION]: ['v@:@', (self, orig, sender) => after(0.001, () => safe(() => dispatch(sender)))],
+        'vigBackdropPan:': ['v@:@', (self, orig, sender) => safe(() => onPan(sender))]
       });
       actions = C.alloc().init();
     } catch (error) { note(error); }
@@ -558,6 +599,7 @@
     const P = panel; if (!P) return;
     panel = null; preview = null;
     safe(() => { if (P.ctl.presentingViewController()) P.ctl.dismissViewControllerAnimated_completion_(true, null); });
+    after(0.15, () => safe(probe));
   }
   function renderPanel(entrance) {
     const P = panel; if (!P) return;
@@ -652,15 +694,13 @@
   // ---------- start ----------
   function onSettings() {
     const raw = pref('openSettings');
-    if (typeof setPref === 'function' && /^open$/i.test(String(raw == null ? '' : raw).trim())) {
-      setPref('openSettings', '');
-      after(0.05, () => safe(openPanel));
-    }
+    if (!panel && /^open$/i.test(String(raw == null ? '' : raw).trim())) after(0.05, () => safe(openPanel));
     config = settings();
     if (!switched || !config.enabled) { hideAll(); return; }
     probe();
   }
   function start() {
+    if (!storePath) loadLocal();
     setupActions();
     config = settings();
     if (!stopProbe) stopProbe = every(0.5, () => safe(probe));
