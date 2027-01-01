@@ -40,4 +40,6 @@ assert(script.includes('function beginEat') && script.includes("'eatGo'") && scr
 assert(!pkg.prefs.some(p => /eat|snack/i.test(p.key + ' ' + p.title)), 'Dock snack has no settings switch');
 assert(script.includes('function startWall') && script.includes("'wall'") && script.includes('flipDock'), 'wall tricks are present');
 assert(script.includes('function eatStand'), 'cat eats beside the icon');
+assert(script.includes("tilt = -c.face * 2 * Math.PI * ease(q)"), 'backflip happens in flight from the icon');
+assert(!script.includes("set(c, 'flipDock', 660)"), 'no flip after landing on the Dock');
 console.log('Tilcayo 2.2: catalog, checksum, settings, assets, Dock snack, wall tricks and script syntax OK');

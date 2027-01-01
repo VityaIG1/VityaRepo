@@ -191,11 +191,13 @@
     animate(c);
   }
   function hop(c, to, next) {
-    const from = where(c), d = gap(from, to);
+    const from = where(c), d = gap(from, to), flip = next === 'flipDock';
     c.move = null; [c.x, c.y] = from;
     c.next = next;
     c.fromWall = c.state === 'wall' ? c.wall : '';
-    travel(c, 'hop', [from, to], clamp(300 + d / (260 + config.speed * 0.6) * 1000, 400, 1300), clamp(size * 0.45 + d * 0.1, 24, 104));
+    const ms = flip ? clamp(620 + d / (300 + config.speed * 0.5) * 1000, 640, 1100) : clamp(300 + d / (260 + config.speed * 0.6) * 1000, 400, 1300);
+    const arc = flip ? clamp(size * 1.05 + d * 0.16, 72, 180) : clamp(size * 0.45 + d * 0.1, 24, 104);
+    travel(c, 'hop', [from, to], ms, arc);
   }
 
   // ---------- roaming ----------
@@ -484,7 +486,7 @@
     if (state === 'hop') {
       if (c.next === 'perch') set(c, 'perch', between(110, 240));
       else if (c.next === 'wall') set(c, 'wall', between(300, 560));
-      else if (c.next === 'flipDock') { set(c, 'flipDock', 660); c.move = { points: [[c.x, c.y], [c.x, c.y]], lengths: [0, 0], t0: c.t0, ms: 660, arc: clamp(size * 0.85, 40, 104) }; animate(c); }
+      else if (c.next === 'flipDock') { c.dropAt = now(); c.wallStage = 0; c.afterWall = false; set(c, 'rest', between(320, 560)); }
       else set(c, 'rest', 220);
     }
     else if (state === 'perch') {
@@ -504,7 +506,6 @@
         else { c.afterWall = false; hop(c, dockPoint(c, between(dock.left, dock.right)), 'flipDock'); }
       }
     }
-    else if (state === 'flipDock') { c.wallStage = 0; c.afterWall = false; set(c, 'rest', between(280, 620)); }
     else if (state === 'walk') {
       if (c.next === 'wall') { startWall(c); return; }
       set(c, c.next || 'play', c.next === 'doze' ? 520 : 420);
@@ -537,21 +538,25 @@
     else if (state === 'flip') {
       const q = clamp((phase - 0.15) / 0.7, 0, 1), squash = 0.25 * wave(phase / 0.2) + 0.3 * wave((phase - 0.82) / 0.18);
       sx += squash * 0.9; sy -= squash; lift = size * squash * 0.4; tilt = c.face * 2 * Math.PI * ease(q);
-    } else if (state === 'flipDock') {
-      const q = clamp((phase - 0.15) / 0.7, 0, 1), squash = 0.25 * wave(phase / 0.2) + 0.3 * wave((phase - 0.82) / 0.18);
-      sx += squash * 0.9; sy -= squash; lift = size * squash * 0.4; tilt = -c.face * 2 * Math.PI * ease(q);
     } else if (state === 'wall') {
       const q = wave(phase), breathe = Math.sin(phase * Math.PI * 6) * 0.035;
       tilt = wallTilt(c.wall) + (c.wall === 'left' ? -1 : 1) * 0.06 * q;
       sx += 0.06 * q; sy -= 0.08 * q + breathe; lift = 0;
     } else if (state === 'hop') {
       const flight = wave((phase - 0.15) / 0.7), squash = 0.27 * wave(phase / 0.17) + 0.32 * wave((phase - 0.83) / 0.17);
-      sx += squash + flight * 0.2; sy -= squash + flight * 0.1; lift = size * squash * 0.4; tilt = c.face * 0.45 * flight * (phase * 2 - 1);
-      if (c.next === 'wall') {
-        const from = c.fromWall ? wallTilt(c.fromWall) : 0;
-        tilt = mix(from, wallTilt(c.wall), ease(clamp((phase - 0.1) / 0.62, 0, 1)));
-      } else if (c.fromWall) {
-        tilt = wallTilt(c.fromWall) * (1 - ease(clamp((phase - 0.2) / 0.55, 0, 1)));
+      if (c.next === 'flipDock') {
+        // The backflip happens in the air between the icon and the Dock.
+        const q = clamp((phase - 0.05) / 0.82, 0, 1), tuck = wave(q);
+        sx += squash - 0.16 * tuck; sy -= squash - 0.1 * tuck; lift = size * (squash * 0.4 + 0.09 * tuck);
+        tilt = -c.face * 2 * Math.PI * ease(q);
+      } else {
+        sx += squash + flight * 0.2; sy -= squash + flight * 0.1; lift = size * squash * 0.4; tilt = c.face * 0.45 * flight * (phase * 2 - 1);
+        if (c.next === 'wall') {
+          const from = c.fromWall ? wallTilt(c.fromWall) : 0;
+          tilt = mix(from, wallTilt(c.wall), ease(clamp((phase - 0.1) / 0.62, 0, 1)));
+        } else if (c.fromWall) {
+          tilt = wallTilt(c.fromWall) * (1 - ease(clamp((phase - 0.2) / 0.55, 0, 1)));
+        }
       }
     } else if (state === 'doze' || state === 'sleep' || state === 'wake') {
       sleep = state === 'sleep' ? 1 : state === 'doze' ? ease(phase) : 1 - ease(phase);
