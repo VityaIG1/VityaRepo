@@ -5,12 +5,12 @@
   {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
-   "version": "1.2",
+   "version": "1.3",
    "author": "VityaIG1",
-   "description": "A desktop cat with icon-safe routes, dock naps and fading paw prints.",
+   "description": "A Home Screen cat that naps on the Dock and leaps between icons.",
    "section": "Home Screen",
-   "file": "packages/com.vityaig1.tilcayo-1.2.json",
-   "sha256": "3be113fbd0a34d31e52e78d9eb9cb801549de96b3f42da1bb1fbcc54e76b8d8a",
+   "file": "packages/com.vityaig1.tilcayo-1.3.json",
+   "sha256": "3b930c73225502c7d3f032683cb4f9b27d4959bbbd1361683b62e63873130438",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],

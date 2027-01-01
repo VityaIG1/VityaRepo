@@ -1,10 +1,10 @@
 {
   "id": "com.vityaig1.tilcayo",
   "name": "Tilcayo",
-  "version": "1.2",
+  "version": "1.3",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "A desktop cat with icon-safe routes, dock naps and fading paw prints.",
+  "description": "A Home Screen cat that naps on the Dock and leaps between icons.",
   "prefs": [
     {
       "key": "mode",
@@ -68,13 +68,7 @@
     },
     {
       "key": "dock",
-      "title": "Nap on the Dock",
-      "kind": "switch",
-      "default": true
-    },
-    {
-      "key": "paws",
-      "title": "Show paw prints",
+      "title": "Dock walks, naps & parkour",
       "kind": "switch",
       "default": true
     },

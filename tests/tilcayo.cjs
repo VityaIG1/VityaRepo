@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), crypto = require('node:crypto');
 const entries = JSON.parse(fs.readFileSync('repo/repo.json')).packages;
-assert.deepEqual(entries.filter(p => p.id === 'com.vityaig1.tilcayo').map(p => [p.name,p.version]), [['Tilcayo','1.2']]);
+assert.deepEqual(entries.filter(p => p.id === 'com.vityaig1.tilcayo').map(p => [p.name,p.version]), [['Tilcayo','1.3']]);
 const packages = entries.map(e => { const b = fs.readFileSync('repo/'+e.file); assert.equal(crypto.createHash('sha256').update(b).digest('hex'), e.sha256); const p = JSON.parse(b); new vm.Script(p.script); return p; }).filter(p => p.id === 'com.vityaig1.tilcayo');
 function env(prefs, classes, opts = {}) {
   let now = 0, timer = 0, onPrefs, onSwitch;
@@ -31,10 +31,10 @@ function native(fields = {}) {
   }}, fields, {isEqual_: other => !!other && typeof other.hash === 'function' && other.hash() === id});
 }
 function testCat(mode, compositor = false, effects = false) {
-  const prefs={mode,speed:240,gait:10,shade:true,radius:115,moods:effects,paws:effects};
+  const prefs={mode,speed:240,gait:10,shade:true,radius:115,moods:effects,dock:effects};
   const win=native(), points=[], drawn=[], appModel=native({isApplicationIcon:()=>true});
   let front=false, locked=false, curveAt=0, liveCurve=null;
-  const curves=[], removed=[], physics={};
+  const curves=[], removed=[], physics={}, transforms=[];
   function curveFor(key) { return { key, setValues_(p){this.p=Array.from(p, v=>Array.from(v));}, setCalculationMode_(v){this.format=v;}, setDuration_(v){this.duration=v;}, setRemovedOnCompletion_(v){this.removes=v;}, setFillMode_(v){this.fill=v;} }; }
   const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ const t=Math.min(7, (j.clock()-curveAt)/60), a=Math.floor(t), b=Math.min(a+1, 7); return liveCurve ? liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)) : points.at(-1); }})});
   function v(name) {
@@ -43,13 +43,14 @@ function testCat(mode, compositor = false, effects = false) {
       addSubview_:o=>{children.push(o); o.parent_(obj);}, insertSubview_belowSubview_:(a,b)=>{children.splice(children.indexOf(b),0,a);a.parent_(obj);}, parent_:p=>{parent=p;}, removeFromSuperview:()=>{if(parent) parent.remove_(obj); parent=null;}, remove_:v=>{children=children.filter(o=>o!==v);},
       setHidden_:v=>{hidden=v;}, isHidden:()=>hidden, safeAreaInsets:()=>[20,0,24,0], setTag_:v=>{tag=v;}, tag:()=>tag, viewWithTag_:t=>children.find(o=>o.tag()===t),
       setUserInteractionEnabled_:v=>{assert.equal(v,false);}, setAccessibilityElementsHidden_:()=>{}, setAutoresizingMask_:()=>{}, setClipsToBounds_:()=>{}, setContentMode_:()=>{},
-      setTransform_:()=>{}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{points.push([...p]);}, setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
+      setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{if(name==='cat') points.push([...p]);}, setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
       convertRect_fromView_:(b,under)=>under.pos, children:()=>children });
     return obj;
   }
   const root=v('root'); root.setBounds_([0,0,390,844]);
   const mkIcon = (x,y) => { const under=v('under'); under.setBounds_([0,0,54,54]); under.pos=[x,y,54,54]; return { under, icon:native({isHidden:()=>false,window:()=>win,icon:()=>appModel,_iconImageView:()=>under}) }; };
   const near=mkIcon(25,260), far=mkIcon(310,780);
+  const lower=mkIcon(105,665), adjacent=mkIcon(201,630), higher=mkIcon(298,595);
   const widget=v('widget'); widget.setBounds_([0,0,130,100]); widget.pos=[125,180,130,100];
   const dock=v('dock'); dock.setBounds_([0,0,360,80]); dock.pos=[15,749,360,80];
   const ctl=native({viewIfLoaded:()=>root}), shell=native({homeScreenViewController:()=>ctl}), scene=native({homeScreenController:()=>shell}), mgr=native({embeddedDisplayWindowScene:()=>scene});
@@ -58,36 +59,69 @@ function testCat(mode, compositor = false, effects = false) {
   const j=env(prefs, {UIApplication:{sharedApplication:()=>app}, SBLockScreenManager:native({sharedInstance:()=>lock}),
     UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})}, UIImageView:{alloc:()=>({initWithImage_:()=>v(root.children().length ? 'image' : 'cat')})},
     CAKeyframeAnimation: compositor ? native({animationWithKeyPath_:curveFor}) : null, NSValue: compositor ? native({valueWithCGPoint_:p=>p}) : null,
-    NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>k==='SBIconView'?[near.icon,far.icon,widget]:k==='SBDockView'?[dock]:[]});
+    NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>k==='SBIconView'?(effects?[near.icon,far.icon,widget,lower.icon,adjacent.icon,higher.icon]:[near.icon,far.icon,widget]):k==='SBDockView'?[dock]:[]});
   const apis = `Object.assign(test, {
-    planPath, intersects, state:()=>state, xy:()=>[x,y], paws:()=>footprints,
-    moveTo:(a,b,c,d)=>{x=a;y=b;dx=c;dy=d;}, color:()=>trailColorUntil,
-    placeAtDock:()=>{ stateTo('toDock',Date.now(),6500); dockPosition(Date.now()); x = dock[0]; y = dock[1]; },
-    dock:()=>dockPosition(Date.now()), step, Mood:mood, triggerMood:(t)=>{nextMood=t; seed=0;} });`;
+    planPath, intersects, state:()=>state, xy:()=>[x,y],
+    moveTo:(a,b,c,d)=>{x=a;y=b;dx=c;dy=d;}, corner:()=>jumpAt,
+    cruise:()=>{nextDock=Date.now();}, dock:()=>dockPosition(Date.now()),
+    chooseSleep:()=>{seed=0;}, sleeping:sleepBlend, sleepView:()=>bedView, zView:()=>zView,
+    perches:()=>perches, hops:()=>hops, air:()=>air });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
-    j.advance(.5);
-    assert(physics.paws().some(p=>p.end>0 && !p.view.isHidden()), 'paw marks');
+    const wait = (name,timeout=18) => {
+      for(let i=0;i<timeout*40;i++){if(physics.state()===name)return; j.advance(.025);}
+      assert.fail(`expected ${name}, got ${physics.state()}: ${j.lines}`);
+    };
     const b = [0,200,0,200], boxes = [[65,40,70,120]];
     const path = physics.planPath([15,100],[185,100],b,boxes,6);
     assert.deepEqual(Array.from(path.at(-1)),[185,100]);
     assert(path.some(p=>p[1]<=34 || p[1]>=166),'widget detour');
     assert(path.every((p,i)=>!physics.intersects(i===0?[15,100]:path[i-1],p,[59,34,141,166])));
     assert(physics.planPath([100,100],[185,100],b,boxes,6).length, 'escape an icon on a mode change');
-    assert(Array.isArray(physics.dock()));
-    physics.triggerMood(j.clock()); physics.Mood(j.clock()); assert.equal(physics.state(),'toDock');
-    physics.placeAtDock(); j.advance(.15); assert.equal(physics.state(),'sleep');
+    prefs.shade=false; prefs.moods=false; j.change(); j.advance(.6);
+    assert.equal(physics.state(),'walk');
+    assert(physics.dock().left < physics.dock().right);
+    assert(physics.perches().length>=3,'parkour scans with icon shade off');
+    physics.cruise(); wait('toDock'); wait('dockWalk');
+    const entry=physics.xy()[0]; j.advance(.20);
+    assert(Math.abs(physics.xy()[0]-entry)>10,'walks horizontally along the Dock');
+    assert(Math.abs(physics.xy()[1]-physics.dock().y)<.001);
+    wait('dockPause'); physics.chooseSleep();
+    wait('doze'); j.advance(.3);
+    assert(physics.sleeping(j.clock())>.15 && physics.sleeping(j.clock())<.70,'smooth doze');
+    assert(physics.sleepView().alpha()>0 && physics.sleepView().alpha()<1);
+    wait('sleep'); j.advance(.35);
+    assert.equal(physics.sleepView().alpha(),1);
+    const bedPosition=Array.from(physics.xy());
+    j.advance(.35); assert.deepEqual(Array.from(physics.xy()),bedPosition,'sleep stays on the Dock');
+    assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
+    assert(physics.zView().alpha()>0,'animated Z sprite');
+    wait('wake'); j.advance(.3);
+    assert(physics.sleepView().alpha()>0 && physics.sleepView().alpha()<1,'smooth wake');
+    wait('jump');
+    const from=physics.air().from.slice(), first=physics.air().to.slice();
+    assert(first[1]<from[1],'leaps up from the Dock');
+    assert(physics.hops().length>=2,'multiple icon ledges plus Dock return');
+    j.advance(.23);
+    if (compositor) assert(curves.some(c=>c.p.some(p=>p[1]<from[1]-35)),'arc sampled for compositor');
+    else assert(points.at(-1)[1]<from[1]-20,'arc visible on fallback');
+    assert(transforms.some(([a,b,c,d])=>Math.abs(b)>.08 && d<.98),'stretches and rotates');
+    wait('perch'); assert.deepEqual(Array.from(physics.xy()),Array.from(first));
+    wait('dockPause'); assert(Math.abs(physics.xy()[1]-physics.dock().y)<.0001,'returns to the Dock');
+    assert(physics.sleepView().isHidden()); assert(physics.zView().isHidden());
+    wait('walk'); physics.cruise(); wait('toDock'); wait('dockPause'); physics.chooseSleep(); wait('sleep');
     const pos=physics.xy(), fingers = {count:()=>1, anyObject:()=>({ phase:()=>phase, locationInView_:()=>[pos[0],pos[1]+5] })};
     let phase = 0, calls=0; const event = {type:()=>0, allTouches:()=>fingers};
     j.calls['sendEvent:'](win,()=>{calls++;},event);
     phase=3; j.calls['sendEvent:'](win,()=>{calls++;},event);
-    assert.equal(calls,2,'passes taps to UIKit'); assert.equal(physics.state(),'stretch','tap wakes the cat');
-    j.advance(.45); assert.equal(physics.state(),'dash');
+    assert.equal(calls,2,'passes taps to UIKit'); assert.equal(physics.state(),'wake','tap wakes the cat');
+    wait('dash');
+    wait('walk'); physics.cruise(); wait('toDock');
+    prefs.dock=false; j.change(); assert.equal(physics.state(),'walk','toggle cancels Dock visit');
     prefs.mode='DVD'; prefs.speed=20; j.change(); j.advance(.2);
     physics.moveTo(357.85,811.85,1,1); j.advance(.025);
-    assert(physics.color()>j.clock(),'DVD corner hit');
-    prefs.paws=false; j.change(); assert(physics.paws().every(p=>p.view.isHidden()));
-    prefs.paws=true; prefs.mode='Aisles'; prefs.moods=false; prefs.shade=false; j.change();
+    assert(physics.corner()>j.clock()-30,'DVD corner hop without footprints');
+    prefs.mode='Aisles'; j.change();
     physics.moveTo(100,230,1,0); j.advance(4);
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
@@ -125,9 +159,11 @@ function testCat(mode, compositor = false, effects = false) {
     assert(removed.length > 0,'animation cleaned up');
   }
   j.advance(.5); j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0); assert.equal(near.under.children().length,0);
-  assert.deepEqual(j.lines, ['Tilcayo 1.2: Home Screen overlay ready '+(compositor ? '(Core Animation)' : '(timer fallback)')]);
+  assert.deepEqual(j.lines, ['Tilcayo 1.3: Home Screen overlay ready '+(compositor ? '(Core Animation)' : '(timer fallback)')]);
 }
 for (const mode of ['Patrol','DVD','Wander']) for (const compositor of [false,true]) testCat(mode, compositor);
 for (const [key,min,max] of [['speed',20,800],['gait',2,24],['scale',30,350],['radius',45,240]]) { const row=packages[0].prefs.find(p=>p.key===key); assert.deepEqual([row.min,row.max],[min,max]); }
-testCat('Patrol', false, true);
-console.log('Tilcayo 1.2: package integrity, compositor and fallback, settings, detours, dock sleep, tap passthrough, DVD corner and paw cleanup OK');
+assert(!packages[0].prefs.some(p=>p.key==='paws'));
+assert(!packages[0].script.includes('paw-'));
+for (const compositor of [false,true]) testCat('Patrol', compositor, true);
+console.log('Tilcayo 1.3: package integrity, compositor and fallback, settings, detours, dock walking, sleep, parkour, landing, live toggle and tap passthrough OK');

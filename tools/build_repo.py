@@ -65,7 +65,7 @@ for name in sorted(os.listdir(tweaks)) if os.path.isdir(tweaks) else []:
         if body['script'].count(token) != 1:
             die(f'{name}: expected one sprite placeholder')
         art = {}
-        for key in ('walk-0', 'walk-1', 'walk-2', 'corners', 'paw-0', 'paw-1', 'paw-2', 'paw-3'):
+        for key in ('walk-0', 'walk-1', 'walk-2', 'corners', 'sleep', 'sleep-z'):
             with open(os.path.join(d, key + '.png'), 'rb') as f:
                 png = f.read(16385)
             if not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png) > 16384:
