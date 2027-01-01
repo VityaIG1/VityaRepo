@@ -1,10 +1,10 @@
 {
   "id": "com.vityaig1.tilcayo",
   "name": "Tilcayo",
-  "version": "1.3",
+  "version": "1.4",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "A Home Screen cat that naps on the Dock and leaps between icons.",
+  "description": "A Home Screen cat that flips on the Dock, jumps between icons and comes home to nap.",
   "prefs": [
     {
       "key": "mode",
@@ -68,7 +68,7 @@
     },
     {
       "key": "dock",
-      "title": "Dock walks, naps & parkour",
+      "title": "Dock mode: flips, parkour & naps",
       "kind": "switch",
       "default": true
     },

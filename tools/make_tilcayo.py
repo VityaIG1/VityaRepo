@@ -77,7 +77,6 @@ def sleep_art():
     for cx, cy, width in ((26, 99, 21), (57, 69, 28), (96, 31, 37)):
         a = width // 2
         p = [(cx-a, cy-a), (cx+a, cy-a), (cx-a, cy+a), (cx+a, cy+a)]
-        d.line(p, fill=(255, 223, 188, 225), width=round(width*.28)+4, joint='curve')
         d.line(p, fill=(111, 58, 33, 255), width=round(width*.28), joint='curve')
     z.save(DIR / 'sleep-z.png', optimize=True)
 
@@ -87,8 +86,8 @@ def icon(photo):
     px = field.load()
     for y in range(256):
         for x in range(256):
-            t = (.24*x+.76*y)/255
-            px[x,y] = (round(249-63*t), round(235-81*t), round(215-92*t))
+            t = y / 255
+            px[x,y] = (round(190-164*t), round(153-134*t), round(116-101*t))
     result = field.resize((N,N), Image.Resampling.BICUBIC).convert('RGBA')
     ratio = N*1.12/photo.width
     picture = photo.resize((round(photo.width*ratio),round(photo.height*ratio)),RESAMPLE).rotate(15, Image.Resampling.BICUBIC, expand=True)

@@ -1,4 +1,4 @@
-// Tilcayo 1.3 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
+// Tilcayo 1.4 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
 (() => {
   const ART = /* TILCAYO_ASSETS */ {};
   const SIDE = 64, TICK = 0.02, SHADE_TAG = 0x544c4359;
@@ -17,13 +17,13 @@
   let x = 0, y = 0, dx = 1, dy = 0, turnAt = 0, lane = 0, phase = 0, seed = 0x544c4359;
 
   let obstacles = [], perches = [], route = [], routeI = 0, routeAt = 0, dock = null, dockAt = -Infinity;
-  let state = 'walk', stateAt = 0, until = 0, nextMood = 0, nextDock = 0, jumpAt = -Infinity;
-  let dockTrip = false, comingBack = false, dockTarget = null, air = null, hops = [], wakeDash = false;
+  let state = 'walk', stateAt = 0, until = 0, nextMood = 0, jumpAt = -Infinity;
+  let air = null, hops = [], anchor = null;
   let lastPose = '', touch = null, bedView, zView, sleepBroken = false, sleepPaint = null, sleepAt = -Infinity;
   const mix = (a, b, t) => a + (b-a)*t;
   const ease = t => { t = clamp(t, 0, 1); return t*t*(3-2*t); };
   const napping = () => state === 'doze' || state === 'sleep' || state === 'wake';
-  const still = () => napping() || state === 'dockPause' || state === 'perch' || state === 'stretch';
+  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'flip' || state === 'perch' || state === 'stretch';
   const flag = (key, fallback = true) => {
     const value = textPref(key);
     return value ? !/^(false|0|no|off)$/i.test(value) : fallback;
@@ -47,12 +47,14 @@
     if (!config || mode !== config.mode) {
       dx = x < ((points ? points[0] + points[1] : 0) / 2) ? 1 : -1;
       dy = mode === 'DVD' ? 0.72 : 0;
-      lane = 0; turnAt = 0; clearIcons(); stopTrip(Date.now()); nextMood = 0;
+      lane = 0; turnAt = 0; jumpAt = -Infinity; clearIcons(); nextMood = 0;
     }
     if (!next.shade || !config || next.shade !== config.shade) clearIcons();
     if (!next.moods && (state === 'stretch' || state === 'dash')) stateTo('walk', Date.now(), 0);
-    if (!next.dock && dockTrip) stopTrip(Date.now());
-    if (config && next.dock !== config.dock) { clearIcons(); if (next.dock) nextDock = Date.now() + 1700; }
+    if (!config || next.dock !== config.dock) {
+      clearIcons(); dockAt = -Infinity; jumpAt = -Infinity;
+      resetDock(Date.now(), next.dock);
+    }
     config = next;
     pathAt = shadeAt = -Infinity;
     failures = 0; shadeBroken = false;
@@ -84,6 +86,7 @@
     if (entries.length || scan) clearIcons();
     if (bedView) hideSleep();
     touch = null; dockAt = -Infinity;
+    if (config && config.dock) resetDock(Date.now(), true);
   }
   function home() {
     const a = app();
@@ -147,13 +150,20 @@
     return seed / 4294967296;
   }
   function resetRoute() { route = []; routeI = 0; routeAt = 0; }
+  function visible(view) {
+    for (let v = view, depth = 0; v && depth < 24; depth++) {
+      if ((has(v, 'isHidden') && v.isHidden()) || (has(v, 'alpha') && Number(v.alpha()) <= .01)) return false;
+      v = has(v, 'superview') ? v.superview() : null;
+    }
+    return true;
+  }
   function dockPosition(now) {
-    if (now - dockAt < 1800) return dock;
+    if (now - dockAt < (dock ? 850 : 260)) return dock;
     dockAt = now; dock = null;
     try {
       for (const type of ['SBDockView', 'SBFloatingDockView']) {
         for (const v of views(type)) {
-          if (!v || v.isHidden() || !same(v.window(), host.window())) continue;
+          if (!v || !same(v.window(), host.window()) || !visible(v)) continue;
           const b = overlay.call('convertRect:fromView:', v.bounds(), v);
           if (!rect(b) || b[1] < area[1] + area[3] * .5 || b[1] >= area[1] + area[3] || b[2] < 48) continue;
           const mid = clamp(b[0]+b[2]/2, points[0], points[1]);
@@ -171,96 +181,97 @@
   function stateTo(value, now, duration) {
     state = value; stateAt = now; until = now + duration; pathAt = -Infinity; resetRoute();
   }
-  function stopTrip(now) {
-    dockTrip = comingBack = wakeDash = false;
-    dockTarget = air = null; hops = [];
-    nextDock = now + 7300 + random()*4200;
-    stateTo('walk', now, 0);
+  function resetDock(now, useDock) {
+    air = anchor = null; hops = [];
+    stateTo(useDock ? 'dockWait' : 'walk', now, 0);
   }
-  function dockSpot(fraction) { return [mix(dock.left, dock.right, fraction), dock.y]; }
-  function approachDock(now) {
-    if (!dockPosition(now)) return false;
-    dockTrip = true; comingBack = false;
-    dockTarget = dockSpot(x < (dock.left+dock.right)/2 ? .10 : .90);
-    stateTo('toDock', now, Math.min(47000, 6500 + 1600/config.speed*Math.hypot(x-dockTarget[0],y-dockTarget[1])));
-    return true;
+  function dockSpot() { return [(dock.left+dock.right)/2, dock.y]; }
+  function dockSit(now, afterRun = false) {
+    air = anchor = null; hops = [];
+    [x,y] = dockSpot();
+    if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
+    cat.setCenter_([x,y]);
+    stateTo(afterRun ? 'dockRest' : 'dockIdle', now, afterRun ? 430 : 320);
   }
-  function onDock(now) {
-    if (!dock) { stopTrip(now); return; }
-    if (comingBack) { stateTo('dockPause',now,1250); return; }
-    dockTarget = dockSpot(x < (dock.left+dock.right)/2 ? .76 : .24);
-    stateTo('dockWalk',now,4000 + Math.abs(x-dockTarget[0])/Math.min(170,config.speed)*1100);
-    route = [dockTarget];
+  const gap = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
+  function ledges() {
+    return perches.filter(r => r[1]+r[3]*.55 < dock.top)
+      .map(r => [r[0]+r[2]*.5, r[1]-size*.465])
+      .filter(p => p[0]>=points[0] && p[0]<=points[1] && p[1]>=points[2] && p[1]<dock.y-12);
   }
   function makeHops() {
-    if (!dock || !perches.length) return [];
-    const takeOff = [x,y], land = dockSpot(.5), result = [];
-    const span = Math.min(345, Math.max(185, (points[1]-points[0])*.88));
-    const dist = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
-    let from = takeOff;
-    const pool = perches.filter(r => r[1]+r[3]*.65 < dock.top).map(r => [r[0]+r[2]*.5, r[1]-size*.46]);
-    for (let i=0; i<3; i++) {
-      const candidates = pool.filter(p => p[0]>=points[0] && p[0]<=points[1] && p[1]>=points[2] && p[1]<=points[3] &&
-        dist(p,from)>=Math.max(30,size*.47) && dist(p,from)<=span && dist(p,land)<=span*1.07 && !result.includes(p));
-      if (!candidates.length) break;
-      candidates.sort((a,b)=>dist(a,from)-dist(b,from));
-      from = candidates[Math.floor(random()*Math.min(3,candidates.length))]; result.push(from);
+    const land = dockSpot(), pool = ledges();
+    const span = clamp((points[1]-points[0])*.88, 190, 320);
+    const inReach = (a,b) => gap(a,b)>=28 && gap(a,b)<=span;
+    const neighbors = a => pool.filter(p=>inReach(p,a)).sort((a1,b1)=>gap(a1,a)-gap(b1,a));
+    const entry = neighbors(land).slice(0,9);
+    let best = [], score = -Infinity;
+    function visit(path) {
+      const from = path.at(-1);
+      if (inReach(from,land)) {
+        const value = path.length*10 + random();
+        if (value > score) { best = path; score = value; }
+      }
+      if (path.length === 4) return;
+      for (const p of neighbors(from).filter(p=>!path.includes(p)&&path.every(other=>gap(p,other)>12)).slice(0,4)) visit([...path,p]);
     }
-    return result.length ? [...result, land] : [];
+    for (const p of entry) visit([p]);
+    return best.length ? [...best,land] : [];
   }
   function startHop(now) {
-    if (!hops.length) { air = null; comingBack = true; onDock(now); return; }
-    const to = hops.shift(), from = [x,y], distance = Math.hypot(to[0]-x,to[1]-y);
-    const duration = clamp(360+distance/(225+config.speed*.38)*1000,520,1250);
-    air = { from, to, height: clamp(size*.30+distance*.10,18,86) };
+    const to = hops.shift(), from = [x,y], distance = gap(to,from);
+    const duration = clamp(260+distance/(240+config.speed*.58)*1000,390,1000);
+    air = { from, to, height: clamp(size*.28+distance*.08,18,75), home: !hops.length };
     if (Math.abs(to[0]-x)>2) dx = Math.sign(to[0]-x);
     stateTo('jump',now,duration);
   }
-  function launch(now) {
-    hops = makeHops();
-    if (!hops.length) return false;
-    startHop(now); return true;
-  }
-  function mood(now) {
-    if ((state === 'toDock' || state === 'dockWalk') && route.length && routeI >= route.length && dockTarget &&
-        Math.hypot(dockTarget[0]-x,dockTarget[1]-y) <= 2) {
-      if (state === 'toDock') onDock(now);
-      else stateTo('dockPause',now,1100+random()*1250);
+  function dockMood(now) {
+    if (!dockPosition(now)) {
+      if (state !== 'dockWait') resetDock(now,true);
       return;
     }
-    if (state !== 'walk' && now >= until) {
-      switch (state) {
-        case 'dockPause':
-          if (comingBack) { stopTrip(now); break; }
-          if (random()<.66 || !launch(now)) stateTo('doze',now,950);
-          break;
-        case 'doze': stateTo('sleep',now,4900+random()*4900); break;
-        case 'sleep': stateTo('wake',now,880); break;
-        case 'wake': {
-          const dash = wakeDash;
-          if (!dash && launch(now)) break;
-          stopTrip(now);
-          if (dash) stateTo('dash',now,1100);
-          break;
-        }
-        case 'jump':
-          [x,y] = air.to; air = null;
-          if (hops.length) stateTo('perch',now,260+random()*380);
-          else { comingBack = true; onDock(now); }
-          break;
-        case 'perch': startHop(now); break;
-        case 'toDock': case 'dockWalk': stopTrip(now); break;
-        default:
-          stateTo(state === 'stretch' && until-stateAt === 420 ? 'dash' : 'walk', now, state === 'stretch' && until-stateAt === 420 ? 1050 : 0);
-          nextMood = now + 5800 + random()*4000;
+    if (state === 'dockWait') { dx = face || 1; dy = 0; dockSit(now); return; }
+    const land = dockSpot();
+    if (state === 'jump' || state === 'perch') {
+      if (!scan) {
+        const active = ledges();
+        const targets = [anchor, air && !air.home ? air.to : null, ...hops.slice(0,-1)].filter(Boolean);
+        if (targets.some(t=>!active.some(p=>gap(p,t)<=10))) { dockSit(now,true); return; }
       }
+      if (hops.length) hops[hops.length-1] = land;
+      if (air && air.home) air.to = land;
+    } else { [x,y] = land; }
+    if (now < until) return;
+    switch (state) {
+      case 'dockIdle': stateTo('flip',now,620); break;
+      case 'flip':
+        hops = makeHops();
+        if (hops.length) startHop(now);
+        else stateTo('doze',now,820);
+        break;
+      case 'jump': {
+        const landing = air;
+        [x,y] = landing.to; air = null;
+        if (landing.home) dockSit(now,true);
+        else { anchor = landing.to; stateTo('perch',now,145+random()*95); }
+        break;
+      }
+      case 'perch': startHop(now); break;
+      case 'dockRest': stateTo('doze',now,820); break;
+      case 'doze': stateTo('sleep',now,4200+random()*5000); break;
+      case 'sleep': stateTo('wake',now,880); break;
+      case 'wake': dockSit(now); break;
+    }
+  }
+  function mood(now) {
+    if (config.dock) { dockMood(now); return; }
+    if (state !== 'walk' && now >= until) {
+      const dash = state === 'stretch' && until-stateAt === 420;
+      stateTo(dash ? 'dash' : 'walk', now, dash ? 1050 : 0);
+      nextMood = now + 5800 + random()*4000;
       return;
     }
     if (state !== 'walk') return;
-    if (config.dock && now >= nextDock) {
-      if (!approachDock(now)) nextDock = now + 3500;
-      else return;
-    }
     if (config.mode === 'DVD' || !config.moods) return;
     if (!nextMood) nextMood = now + 4500;
     if (now < nextMood) return;
@@ -332,16 +343,9 @@
     return path.reverse();
   }
   function refreshRoute(now) {
-    if (state !== 'toDock' && (config.mode !== 'Aisles' || (state !== 'walk' && state !== 'dash'))) return;
+    if (config.dock || config.mode !== 'Aisles' || (state !== 'walk' && state !== 'dash')) return;
     if (now < routeAt || (route.length && routeI < route.length)) return;
-    const dest = state === 'toDock' ? dockTarget : null;
-    if (dest && (config.mode !== 'Aisles' || Math.hypot(dest[0]-x,dest[1]-y) <= 60)) route = [dest];
-    else if (iconScanned !== null && !scan) {
-      const clearance = clamp(size * .22, 5, 20);
-      const boxes = dest && dock ? obstacles.filter(b=>b[1]+b[3]*.65<dock.top) : obstacles;
-      route = planPath([x,y], dest, points, boxes, clearance);
-      if (dest && !route.length) route = [dest];
-    }
+    if (iconScanned !== null && !scan) route = planPath([x,y], null, points, obstacles, clamp(size*.22,5,20));
     routeI = 0; routeAt = now + 450; pathAt = -Infinity;
   }
   function follow(distance) {
@@ -362,12 +366,12 @@
   function move(dt, now, predict) {
     const [left, right, top, bottom] = points;
     if (state === 'jump' && air) {
-      const u = ease((jumpPhase(now)-.12)/.76);
+      const u = ease((jumpPhase(now)-.10)/.77);
       x = mix(air.from[0],air.to[0],u); y = mix(air.from[1],air.to[1],u); return;
     }
-    const distance = dt * (state === 'dockWalk' ? Math.min(170,config.speed*.67) : config.speed) * (state === 'dash' ? 1.75 : state === 'toDock' ? 1.1 : 1);
-    if (still()) return;
-    if (state === 'toDock' || state === 'dockWalk' || config.mode === 'Aisles') { follow(distance); return; }
+    if (config.dock || still()) return;
+    const distance = dt * config.speed * (state === 'dash' ? 1.75 : 1);
+    if (config.mode === 'Aisles') { follow(distance); return; }
     if (!predict && config.mode === 'DVD' && config.corner && now - jumpAt > 600 && cornerTime(distance,left,right,top,bottom)) {
       jumpAt = now; pathAt = -Infinity;
     }
@@ -398,20 +402,20 @@
       scan = { list, window: host.window(), old: new Map(entries.map(e => [e.id, e])), fresh: [], boxes: [], ledges: [], i: 0 };
     }
     const { list, window, old, fresh } = scan;
-    const end = Math.min(list.length, scan.i + 4);
+    const end = Math.min(list.length, scan.i + (config.dock && (state === 'dockIdle' || state === 'flip') ? 8 : 4));
     while (scan.i < end && scan.i < 68) {
       const icon = list[scan.i++];
-      if (!icon || icon.isHidden() || !same(icon.window(), window)) continue;
+      if (!icon || !same(icon.window(), window) || !visible(icon)) continue;
       const model = has(icon, 'icon') && icon.icon();
       const isApp = has(model, 'isApplicationIcon') && model.isApplicationIcon();
       const under = (isApp && has(icon, '_iconImageView') && icon._iconImageView()) || (config.mode === 'Aisles' && icon);
-      if (!under || under.isHidden()) continue;
+      if (!under || (under !== icon && !visible(under))) continue;
       const b = under.bounds();
       if (!rect(b)) continue;
       const r = overlay.call('convertRect:fromView:', b, under);
       if (!rect(r) || r[0] + r[2] <= 0 || r[1] + r[3] <= 0 || r[0] >= area[2] || r[1] >= area[3]) continue;
       if (config.mode === 'Aisles') scan.boxes.push(r);
-      if (isApp && config.dock) scan.ledges.push(r);
+      if (isApp && config.dock && r[0]+r[2]*.25 >= area[0] && r[0]+r[2]*.75 <= area[0]+area[2]) scan.ledges.push(r);
       if (!isApp || !config.shade || shadeBroken) continue;
       const id = String(under.hash());
       const previous = old.get(id);
@@ -432,7 +436,7 @@
     entries = fresh;
     if (JSON.stringify(obstacles) !== JSON.stringify(scan.boxes)) {
       obstacles = scan.boxes;
-      if (state === 'walk' || state === 'dash' || state === 'toDock') { resetRoute(); pathAt = -Infinity; }
+      if (state === 'walk' || state === 'dash') { resetRoute(); pathAt = -Infinity; }
     }
     perches = scan.ledges;
     scan = null;
@@ -505,9 +509,13 @@
   function jumpPhase(now) { return clamp((now-stateAt)/Math.max(1,until-stateAt),0,1); }
   function center(now) {
     if (state === 'jump' && air) {
-      const t = clamp((jumpPhase(now)-.12)/.76,0,1);
+      const t = clamp((jumpPhase(now)-.10)/.77,0,1);
       const arc = 4*t*(1-t)*air.height;
       return [x, Math.max(points[2],y-arc)];
+    }
+    if (state === 'flip') {
+      const t = clamp((jumpPhase(now)-.13)/.74,0,1);
+      return [x, Math.max(points[2],y-4*t*(1-t)*clamp(size*.70,32,91))];
     }
     const bob = still() ? 0 : Math.abs(Math.sin(phase * Math.PI / 2)) * 2.5 * size / SIDE;
     const j = clamp((now - jumpAt) / 380, 0, 1);
@@ -528,6 +536,12 @@
     } else if (state === 'stretch') {
       const q = Math.sin(Math.PI*jumpPhase(now));
       sx += .18*q; sy -= .2*q; lift = size*.07*q;
+    } else if (state === 'flip') {
+      const p = jumpPhase(now), t = clamp((p-.13)/.74,0,1);
+      const squash = .25*Math.sin(Math.PI*clamp(p/.19,0,1)) + .31*Math.sin(Math.PI*clamp((p-.83)/.17,0,1));
+      const tuck = Math.sin(Math.PI*t);
+      sx += squash*.92-tuck*.14; sy -= squash+tuck*.19;
+      lift = size*squash*.43; tilt = direction*2*Math.PI*ease(t);
     } else if (state === 'jump') {
       const p = jumpPhase(now), crouch = Math.sin(Math.PI*clamp(p/.23,0,1));
       const impact = Math.sin(Math.PI*clamp((p-.76)/.24,0,1));
@@ -587,7 +601,15 @@
     // A slow bridge call does not change walking speed; subdivide to keep turns stable.
     const dt = clamp((now - previous) / 1000, 0, PATH_STEP * PATH_SAMPLES);
     previous = now;
-    mood(now); refreshRoute(now);
+    mood(now);
+    const dockHidden = config.dock && state === 'dockWait';
+    if (overlay.isHidden() !== dockHidden) overlay.setHidden_(dockHidden);
+    if (dockHidden) {
+      if (sleepPaint) hideSleep();
+      if (nativeMotion && Number.isFinite(pathAt)) layer.removeAnimationForKey_(PATH_KEY);
+      pathAt = -Infinity; return;
+    }
+    refreshRoute(now);
     const n = Math.max(1, Math.ceil(dt / PATH_STEP));
     for (let i = 1; i <= n; i++) advance(dt / n, now - dt * 1000 * (1 - i / n));
     const key = (still() || state === 'jump') ? WALK[0] : WALK[Math.floor(phase)], direction = Math.abs(dx) < 0.06 ? (face || 1) : dx < 0 ? -1 : 1;
@@ -596,19 +618,24 @@
     if (nativeMotion && now - pathAt >= PATH_REFRESH) drawPath(now);
     if (!nativeMotion) cat.setCenter_(center(now));
     drawSleep(now,direction);
-    if ((config.shade || config.dock || config.mode === 'Aisles') && !shadeBroken && now - shadeAt >= 67) shadeWork(() => {
+    if (((config.shade && !shadeBroken) || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
       shadeAt = now;
-      for (const e of config.shade ? entries : []) {
-        const d = Math.hypot(Math.max(0, Math.abs(x - e.cx) - e.halfW), Math.max(0, Math.abs(y - e.cy) - e.halfH));
-        const strength = Math.round(Math.max(0, 1 - d / config.radius) ** 1.55 * 15) / 20;
-        if (e.opacity !== strength) changeCorners(e, strength);
-      }
-      cacheIcons(now);
-    });
+      shadeWork(() => cacheIcons(now));
+      if (config.shade && !shadeBroken) shadeWork(() => {
+        for (const e of entries) {
+          const d = Math.hypot(Math.max(0, Math.abs(x - e.cx) - e.halfW), Math.max(0, Math.abs(y - e.cy) - e.halfH));
+          const strength = Math.round(Math.max(0, 1 - d / config.radius) ** 1.55 * 15) / 20;
+          if (e.opacity !== strength) changeCorners(e, strength);
+        }
+      });
+    }
   }
   function shadeWork(fn) {
     try { fn(); }
-    catch (error) { shadeBroken = true; log('Tilcayo: icon shade disabled:', String(error)); try { clearIcons(); } catch (_) {} }
+    catch (error) {
+      if (!shadeBroken) log('Tilcayo: icon effects unavailable:', String(error));
+      shadeBroken = true; try { clearIcons(); } catch (_) {}
+    }
   }
   function guarded(fn) {
     try { fn(); }
@@ -645,7 +672,7 @@
     const layout = !points || next.some((value, i) => value !== points[i]);
     points = next;
     if (layout || reattach) {
-      if (dockTrip) stopTrip(Date.now());
+      if (config.dock) resetDock(Date.now(),true);
       resetRoute(); dockAt = -Infinity;
     }
     if (!started) { started = true; x = points[0]; y = points[2] + (points[3] - points[2]) * 0.33; }
@@ -656,11 +683,11 @@
       pathAt = -Infinity;
       shadeAt = !animation ? now : -Infinity;
       cat.setCenter_(center(now));
-      overlay.setHidden_(false);
+      if (!config.dock) overlay.setHidden_(false);
       step(now);
     }
     if (!animation) animation = every(TICK, () => guarded(() => step(Date.now())));
-    if (!ready) { ready = true; log('Tilcayo 1.3: Home Screen overlay ready', nativeMotion ? '(Core Animation)' : '(timer fallback)'); }
+    if (!ready) { ready = true; log('Tilcayo 1.4: Home Screen overlay ready', nativeMotion ? '(Core Animation)' : '(timer fallback)'); }
     return true;
   }
   function enterHome() {
@@ -688,10 +715,14 @@
         stateTo('wake',now,880);
         stateAt=now-(lo+hi)*440; until=stateAt+880;
       }
-      wakeDash = true; return;
+      return;
+    }
+    if (config.dock) {
+      if (state === 'dockIdle' || state === 'dockRest') stateTo('flip',now,620);
+      else if (state === 'perch') until = now;
+      return;
     }
     const stretch = state === 'stretch';
-    if (dockTrip) stopTrip(now);
     stateTo(stretch ? 'stretch' : 'dash', now, stretch ? 420 : 1000);
     jumpAt = now;
   }
