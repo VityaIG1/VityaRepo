@@ -34,7 +34,7 @@ function testCat(mode, compositor = false, effects = false) {
   const prefs={mode,speed:240,gait:10,shade:true,radius:115,moods:effects,dock:effects};
   const win=native(), points=[], drawn=[], appModel=native({isApplicationIcon:()=>true});
   let front=false, locked=false, curveAt=0, liveCurve=null, showDock=true, hiddenPage=false, iconPool, folderPool=[];
-  let iconScans=0, followerWrites=0;
+  let iconScans=0, followerWrites=0, nativeIconList=false;
   const curves=[], removed=[], physics={}, transforms=[], copies=[];
   function curveFor(key) { return { key, setValues_(p){this.p=Array.from(p, v=>Array.from(v));}, setCalculationMode_(v){this.format=v;}, setDuration_(v){this.duration=v;}, setRemovedOnCompletion_(v){this.removes=v;}, setFillMode_(v){this.fill=v;} }; }
   const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ const t=Math.min(7, (j.clock()-curveAt)/60), a=Math.floor(t), b=Math.min(a+1, 7); return liveCurve ? liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)) : points.at(-1); }})});
@@ -69,7 +69,7 @@ function testCat(mode, compositor = false, effects = false) {
       return v(root.children().length ? 'image' : 'cat');
     }})},
     CAKeyframeAnimation: compositor ? native({animationWithKeyPath_:curveFor}) : null, NSValue: compositor ? native({valueWithCGPoint_:p=>p}) : null,
-    NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>{if(k==='SBIconView'){iconScans++;return effects?[...iconPool,widget]:[near.icon,far.icon,widget];} if(k==='SBFolderIconView')return folderPool; return k==='SBDockView'&&showDock?[dock]:[]; }});
+    NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>{if(k==='SBIconView'){iconScans++;const list=effects?[...iconPool,widget]:[near.icon,far.icon,widget];return nativeIconList?native({count:()=>list.length,objectAtIndex_:i=>list[i]}):list;} if(k==='SBFolderIconView')return folderPool; return k==='SBDockView'&&showDock?[dock]:[]; }});
   const apis = `Object.assign(test, {
     planPath, intersects, state:()=>state, xy:()=>[x,y],
     moveTo:(a,b,c,d)=>{x=a;y=b;dx=c;dy=d;}, corner:()=>jumpAt,
@@ -132,6 +132,20 @@ function testCat(mode, compositor = false, effects = false) {
     showDock=true; physics.rescan(); j.advance(.075);
     assert.equal(physics.state(),'dockIdle'); assert(!root.children()[0].isHidden());
     assert.deepEqual(Array.from(physics.xy()),base);
+    prefs.scale=250; j.change(); wait('dockReady');
+    const highApp=mkIcon(14,170), highFolder=mkIcon(290,190), dockDecoy=mkIcon(60,680);
+    highApp.icon.icon=()=>native({applicationBundleIdentifier:()=> 'test.sparse'});
+    highApp.icon.iconImageView=highApp.icon._iconImageView; delete highApp.icon._iconImageView;
+    highFolder.icon.icon=()=>native({isFolderIcon:()=>true});
+    highFolder.icon.bounds=highFolder.under.bounds; highFolder.icon.pos=highFolder.under.pos; delete highFolder.icon._iconImageView;
+    dockDecoy.icon.superview=()=>dock;
+    iconPool=Array(104).fill(null).concat([dockDecoy.icon,highApp.icon]); folderPool=[highFolder.icon]; nativeIconList=true; physics.rescan();
+    wait('jump',1.5);
+    assert.equal(physics.perches().length,2,'late sparse page yields the distant app and folder, not the Dock icon');
+    assert(physics.air().from[1]-physics.air().to[1]>400,'jumps from Dock to a high row with a large cat');
+    assert.equal(physics.hops().length,2,'route includes a second ledge and a return to Dock');
+    wait('perch'); wait('dockRest'); wait('doze');
+    prefs.scale=100; nativeIconList=false; folderPool=[];
     prefs.dock=false; j.change(); assert.equal(physics.state(),'walk','toggle restores free roaming');
     prefs.mode='DVD'; prefs.speed=20; j.change(); j.advance(.2);
     physics.moveTo(357.85,811.85,1,1); j.advance(.025);
@@ -262,4 +276,4 @@ assert(!packages[0].prefs.some(p=>p.key==='paws'));
 assert(!packages[0].script.includes('paw-'));
 for (const compositor of [false,true]) testCat('Patrol', compositor, true);
 assert.equal(packages[0].prefs.find(p=>p.key==='followIcons').default,false);
-console.log('Tilcayo 1.0: package integrity, movement, Dock parkour and sleep, icon snake, folders, label restoration, spacing, throttling and speed guard OK');
+console.log('Tilcayo 1.0: package integrity, movement, late/sparse Dock parkour and sleep, icon snake, folders, label restoration, spacing, throttling and speed guard OK');

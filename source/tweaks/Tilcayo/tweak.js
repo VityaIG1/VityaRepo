@@ -23,12 +23,13 @@
 
   let obstacles = [], perches = [], route = [], routeI = 0, routeAt = 0, dock = null, dockAt = -Infinity;
   let state = 'walk', stateAt = 0, until = 0, nextMood = 0, jumpAt = -Infinity;
-  let air = null, hops = [], anchor = null;
+  let air = null, hops = [], anchor = null, parkourScan = null, parkourReport = '';
+  const preparingParkour = () => state === 'dockIdle' || state === 'flip' || state === 'dockReady';
   let lastPose = '', touch = null, bedView, zView, sleepBroken = false, sleepPaint = null, sleepAt = -Infinity;
   const mix = (a, b, t) => a + (b-a)*t;
   const ease = t => { t = clamp(t, 0, 1); return t*t*(3-2*t); };
   const napping = () => state === 'doze' || state === 'sleep' || state === 'wake';
-  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'flip' || state === 'perch' || state === 'stretch';
+  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'dockReady' || state === 'flip' || state === 'perch' || state === 'stretch';
   const flag = (key, fallback = true) => {
     const value = textPref(key);
     return value ? !/^(false|0|no|off)$/i.test(value) : fallback;
@@ -94,7 +95,7 @@
     if (overlay) overlay.setHidden_(true);
     if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
     pathAt = shadeAt = -Infinity;
-    if (entries.length || scan || snake.length || snakePending.length) clearIcons();
+    if (entries.length || scan || perches.length || snake.length || snakePending.length) clearIcons();
     if (bedView) hideSleep();
     touch = null; dockAt = -Infinity;
     if (config && config.dock) resetDock(Date.now(), true);
@@ -195,7 +196,7 @@
     state = value; stateAt = now; until = now + duration; pathAt = -Infinity; resetRoute();
   }
   function resetDock(now, useDock) {
-    air = anchor = null; hops = [];
+    air = anchor = null; hops = []; parkourScan = null;
     stateTo(useDock ? 'dockWait' : 'walk', now, 0);
   }
   function dockSpot() { return [(dock.left+dock.right)/2, dock.y]; }
@@ -209,22 +210,20 @@
   const gap = (a,b) => Math.hypot(a[0]-b[0],a[1]-b[1]);
   function ledges() {
     return perches.filter(r => r[1]+r[3]*.55 < dock.top)
-      .map(r => [r[0]+r[2]*.5, r[1]-size*.465])
-      .filter(p => p[0]>=points[0] && p[0]<=points[1] && p[1]>=points[2] && p[1]<dock.y-12);
+      .map(r => [clamp(r[0]+r[2]*.5,points[0],points[1]), Math.max(points[2],r[1]-size*.465)])
+      .filter(p => p[1]<dock.y-12);
   }
   function makeHops() {
     const land = dockSpot(), pool = ledges();
-    const span = clamp((points[1]-points[0])*.88, 190, 320);
-    const inReach = (a,b) => gap(a,b)>=28 && gap(a,b)<=span;
-    const neighbors = a => pool.filter(p=>inReach(p,a)).sort((a1,b1)=>gap(a1,a)-gap(b1,a));
-    const entry = neighbors(land).slice(0,9);
+    const span = clamp(Math.max((points[1]-points[0])*.88,(points[3]-points[2])*.43),190,380);
+    const neighbors = a => pool.filter(p=>gap(p,a)>=28 && gap(p,a)<=span).sort((a1,b1)=>gap(a1,a)-gap(b1,a));
+    // The opening and return jumps may need to span a sparse page. Grid-to-grid hops stay shorter.
+    const entry = pool.filter(p=>gap(p,land)>=16).sort((a,b)=>gap(a,land)-gap(b,land)).slice(0,9);
     let best = [], score = -Infinity;
     function visit(path) {
       const from = path.at(-1);
-      if (inReach(from,land)) {
-        const value = path.length*10 + random();
-        if (value > score) { best = path; score = value; }
-      }
+      const value = path.length*10 - (gap(path[0],land)+gap(from,land))*.003 + random()*.3;
+      if (value > score) { best = path; score = value; }
       if (path.length === 4) return;
       for (const p of neighbors(from).filter(p=>!path.includes(p)&&path.every(other=>gap(p,other)>12)).slice(0,4)) visit([...path,p]);
     }
@@ -233,10 +232,17 @@
   }
   function startHop(now) {
     const to = hops.shift(), from = [x,y], distance = gap(to,from);
-    const duration = clamp(260+distance/(240+config.speed*.58)*1000,390,1000);
+    const duration = clamp(260+distance/(240+config.speed*.58)*1000,390,distance>340 ? 1450 : 1000);
     air = { from, to, height: clamp(size*.28+distance*.08,18,75), home: !hops.length };
     if (Math.abs(to[0]-x)>2) dx = Math.sign(to[0]-x);
     stateTo('jump',now,duration);
+  }
+  function launchParkour(now) {
+    hops = makeHops();
+    if (!hops.length) return false;
+    const report = 'jumping via ' + (hops.length-1) + ' landing(s)';
+    if (report !== parkourReport) { parkourReport = report; log('Tilcayo: Dock parkour',report); }
+    startHop(now); return true;
   }
   function dockMood(now) {
     if (!dockPosition(now)) {
@@ -254,14 +260,25 @@
       if (hops.length) hops[hops.length-1] = land;
       if (air && air.home) air.to = land;
     } else { [x,y] = land; }
+    if (state === 'dockReady' && parkourScan !== perches && !scan) {
+      parkourScan = perches;
+      if (launchParkour(now)) return;
+    }
     if (now < until) return;
     switch (state) {
       case 'dockIdle': stateTo('flip',now,620); break;
       case 'flip':
-        hops = makeHops();
-        if (hops.length) startHop(now);
-        else stateTo('doze',now,820);
+        if (scan || !launchParkour(now)) {
+          parkourScan = perches;
+          if (!scan) iconScanned = null;
+          stateTo('dockReady',now,1500);
+        }
         break;
+      case 'dockReady':
+        if (parkourReport !== 'no landings') {
+          parkourReport = 'no landings'; log('Tilcayo: Dock parkour waiting for visible icons');
+        }
+        stateTo('doze',now,820); break;
       case 'jump': {
         const landing = air;
         [x,y] = landing.to; air = null;
@@ -406,36 +423,61 @@
     }
     x = clamp(x, left, right); y = clamp(y, top, bottom);
   }
+  function iconViews(type, limit) {
+    try {
+      const list = views(type);
+      if (Array.isArray(list)) return list.slice(0,limit);
+      const count = Number(readIconValue(list,'count'));
+      if (Number.isInteger(count) && count>0 && has(list,'objectAtIndex:'))
+        return Array.from({length:Math.min(count,limit)},(_,i)=>list.objectAtIndex_(i));
+    } catch (_) {}
+    return [];
+  }
+  function dockIconRect(under) {
+    try {
+      if (!under || !visible(under)) return null;
+      const b = under.bounds();
+      if (!rect(b)) return null;
+      const r = overlay.call('convertRect:fromView:',b,under);
+      return rect(r) && r[2]>=20 && r[3]>=20 && r[2]<=128 && r[3]<=128 ? r : null;
+    } catch (_) { return null; }
+  }
   function cacheIcons(now) {
-    const active = drivesSnake(config) && !snakeBroken;
+    const active = drivesSnake(config) && !snakeBroken, dockMode = config.dock, identify = active || dockMode;
     if (!scan) {
       if (iconScanned !== null && now - iconScanned < (active ? SNAKE_SCAN : 1600)) return;
       iconScanned = now;
-      const icons = views('SBIconView');
-      if (!Array.isArray(icons)) return;
-      let folders = [];
-      if (active) try { const f = views('SBFolderIconView'); if (Array.isArray(f)) folders = f; } catch (_) {}
+      const icons = iconViews('SBIconView',dockMode ? 176 : active ? 160 : 68);
+      const folders = identify ? iconViews('SBFolderIconView',32) : [];
       const list = folders.length ? icons.concat(folders) : icons;
-      const base = active ? dockPosition(now) : null;
-      scan = { list, window: host.window(), old: new Map(entries.map(e => [e.id, e])), fresh: [], boxes: [], ledges: [], followers: new Map(),
+      const base = identify ? dockPosition(now) : null;
+      scan = { list, window: host.window(), old: new Map(entries.map(e => [e.id, e])), fresh: [], boxes: [], ledges: [], ledgeIDs: new Set(), followers: new Map(),
         moving: new Map(snake.map(e => [e.id,e])), base, bottom: active ? followerBottom(base) : 0,
-        dockTypes: active ? ['SBDockView','SBFloatingDockView'].map(optionalClass).filter(Boolean) : [],
-        folderType: active ? optionalClass('SBFolderIcon') : null, folderViewType: active ? optionalClass('SBFolderIconView') : null, i: 0 };
+        dockTypes: identify ? ['SBDockView','SBFloatingDockView'].map(optionalClass).filter(Boolean) : [],
+        folderType: identify ? optionalClass('SBFolderIcon') : null, folderViewType: identify ? optionalClass('SBFolderIconView') : null,
+        appType: dockMode ? optionalClass('SBApplicationIcon') : null, i: 0 };
     }
     const { list, window, old, fresh, base, bottom, dockTypes } = scan;
-    const limit = Math.min(list.length, active ? 160 : 68);
-    const end = Math.min(limit, scan.i + (active ? 8 : config.dock && (state === 'dockIdle' || state === 'flip') ? 8 : 4));
+    const limit = Math.min(list.length,dockMode ? 208 : active ? 160 : 68);
+    const end = Math.min(limit,scan.i + (dockMode && preparingParkour() ? 12 : active ? 8 : 4));
     while (scan.i < end) {
       const icon = list[scan.i++];
       if (!icon || !same(icon.window(), window) || !visible(icon)) continue;
       const model = readIconValue(icon, 'icon');
-      const isApp = !!readIconValue(model, 'isApplicationIcon') || (active && !!(readIconValue(model, 'applicationBundleID') || readIconValue(model, 'applicationBundleIdentifier')));
-      const isFolder = active && !isApp && (readIconValue(model, 'isFolderIcon') || readIconValue(model, 'folder') || readIconValue(icon, 'folderIcon') ||
+      const isApp = !!readIconValue(model, 'isApplicationIcon') || (identify && !!(readIconValue(model, 'applicationBundleID') || readIconValue(model, 'applicationBundleIdentifier'))) || kindOf(model,scan.appType);
+      const isFolder = identify && !isApp && (readIconValue(model, 'isFolderIcon') || readIconValue(model, 'folder') || readIconValue(icon, 'folderIcon') ||
         kindOf(model, scan.folderType) || kindOf(icon, scan.folderViewType));
       const art = isApp || isFolder;
-      const under = (art && (readIconValue(icon, '_iconImageView') || (active && readIconValue(icon, 'iconImageView')) ||
+      const under = (art && (readIconValue(icon, '_iconImageView') || (identify && readIconValue(icon, 'iconImageView')) ||
         (isFolder && (readIconValue(icon, 'folderIconImageView') || readIconValue(icon, '_folderIconImageView'))))) || (config.mode === 'Aisles' && icon);
-      if (!under) continue;
+      if (dockMode && art && outsideDock(icon,base,dockTypes)) {
+        const r = dockIconRect(under) || dockIconRect(icon);
+        if (r && r[0]+r[2]*.25 >= area[0] && r[0]+r[2]*.75 <= area[0]+area[2] && r[1]>=area[1] && r[1]<area[1]+area[3]) {
+          const key = r.map(v=>Math.round(v/4)).join('/');
+          if (!scan.ledgeIDs.has(key)) { scan.ledgeIDs.add(key); scan.ledges.push(r); }
+        }
+      }
+      if (!under || (dockMode && (!config.shade || shadeBroken))) continue;
       const id = art && under !== icon ? String(under.hash()) : '';
       const moved = scan.moving.get(id);
       if (under !== icon && !visible(under, moved && same(moved.under, under))) continue;
@@ -444,7 +486,6 @@
       const r = overlay.call('convertRect:fromView:', b, under);
       if (!rect(r) || r[0] + r[2] <= 0 || r[1] + r[3] <= 0 || r[0] >= area[2] || r[1] >= area[3]) continue;
       if (config.mode === 'Aisles') scan.boxes.push(r);
-      if (isApp && config.dock && r[0]+r[2]*.25 >= area[0] && r[0]+r[2]*.75 <= area[0]+area[2]) scan.ledges.push(r);
       if (active && id && !scan.followers.has(id) && r[1]+r[3] <= bottom+1 && r[0] >= area[0]-1 && r[0]+r[2] <= area[0]+area[2]+1 && outsideDock(icon,base,dockTypes)) {
         scan.followers.set(id,{id,icon,under,r,isFolder});
       }
@@ -470,6 +511,7 @@
       if (state === 'walk' || state === 'dash') { resetRoute(); pathAt = -Infinity; }
     }
     perches = scan.ledges;
+    if (dockMode) iconScanned = now;
     const followers = scan.followers;
     scan = null;
     if (active) snakeWork(() => { snakeBottom = bottom; syncSnake(followers); });
@@ -882,7 +924,7 @@
     }
     area = bounds;
     const side = Math.min(SIDE * config.scale / 100, bounds[2], bounds[3]);
-    if (size !== side) { size = side; cat.setBounds_([0, 0, size, size]); }
+    if (size !== side) { size = side; if (config.dock) clearIcons(); cat.setBounds_([0, 0, size, size]); }
     const safe = root.safeAreaInsets();
     const pad = config.mode !== 'DVD' && Array.isArray(safe) && safe.length === 4 && safe.every(Number.isFinite) ? safe : [0, 0, 0, 0];
     const next = [...range(bounds[0] + pad[1], bounds[0] + bounds[2] - pad[3], size / 2),
