@@ -1,7 +1,7 @@
 {
   "id": "com.vityaig1.appresolution",
   "name": "AppResolution",
-  "version": "1.3.0",
+  "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
   "description": "Set a size for any app from its Home Screen icon: type 1080x1080 and press Apply, Reset brings the full screen back. Also shows the version, folders and bundle ID, changes the badge or clears caches. Idea from AppData by Fouad Raheb.",

@@ -60,11 +60,13 @@ def brackets(d, inset, arm, width, fill):
 
 
 def app_resolution():
-    img = canvas()
+    img = canvas((12, 26, 48), (26, 66, 120))          # its own blue-leaning background
     d = ImageDraw.Draw(img)
-    brackets(d, 132, 150, 30, PALE + (240,))
-    d.rounded_rectangle([px(306), px(306), px(718), px(718)], radius=px(110), fill=BLUE + (255,))
-    double_arrow(d, (398, 626), (626, 398), 32, PALE + (255,))
+    d.rounded_rectangle([px(200), px(200), px(824), px(824)], radius=px(150),
+                        outline=PALE + (235,), width=px(34))
+    d.rounded_rectangle([px(372), px(372), px(652), px(652)], radius=px(84), fill=BLUE + (255,))
+    double_arrow(d, (200, 136), (824, 136), 38, PALE + (225,))       # its width
+    double_arrow(d, (136, 200), (136, 824), 38, PALE + (225,))       # its height
     return img
 
 
@@ -88,5 +90,9 @@ def save(img, path):
 
 
 if __name__ == "__main__":
-    save(app_resolution(), os.path.join(ROOT, "source/tweaks/AppResolution/icon.png"))
-    save(vitya_repo(), os.path.join(ROOT, "source/icon.png"))
+    import sys
+    which = sys.argv[1:] or ["app", "repo"]
+    if "app" in which:
+        save(app_resolution(), os.path.join(ROOT, "source/tweaks/AppResolution/icon.png"))
+    if "repo" in which:
+        save(vitya_repo(), os.path.join(ROOT, "source/icon.png"))

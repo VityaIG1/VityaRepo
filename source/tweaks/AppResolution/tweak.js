@@ -1,6 +1,6 @@
 // AppResolution for jinsb, iOS 27: a size for an app, set from its Home Screen icon.
 // The idea is from AppData by Fouad Raheb. This version is written from scratch.
-const VERSION = "1.3.0";
+const VERSION = "1.0";
 const TYPE = "com.vityaig1.appresolution";
 let on = true;
 const app = () => cls("UIApplication").sharedApplication();
