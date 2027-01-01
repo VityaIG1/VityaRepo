@@ -1,6 +1,6 @@
 # VityaRepo
 
-A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**, maintained by **VityaIG1**. Home of **Tilcayo**, the cat that turns your Home Screen into a playground.
+A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**, maintained by **VityaIG1**. Home of **Tilcayo**, the Home Screen cat, and **WelcomeLabel**, a customizable greeting.
 
 [Browse the catalog](https://vityaig1.github.io/VityaRepo/) · [Source manifest](https://vityaig1.github.io/VityaRepo/repo/repo.json) · [Report an issue](https://github.com/VityaIG1/VityaRepo/issues)
 
@@ -12,8 +12,16 @@ A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**
    https://vityaig1.github.io/VityaRepo/repo/repo.json
    ```
 
-2. Install **Tilcayo** from the source, then enable it in **Tweaks**.
-3. Tap **Inject** and return to the Home Screen. Open Tilcayo's settings in JinSB to change its behavior.
+2. Install **Tilcayo** or **WelcomeLabel** from the source, then enable the tweak in **Tweaks**.
+3. Tap **Inject** and return to the Home Screen.
+
+## WelcomeLabel 1.0
+
+Tap your greeting to open the editor. The left image button lets you pick an image from Files or paste a copied image; select **Restore Tilcayo** to go back to the default. The palette and **?** buttons sit to the right of the template. Pick a swatch, enter a hex color, or enable **RGB** to cycle one solid text color at a time. Tap **Save** to keep your changes.
+
+Start with `%GREETING% · %IOS%`, or add `%TIME%`, `%DATE%`, `%DAY%`, `%TIMEZONE%` or `%DEVICE%`. `%GREETING%` uses your iPhone's local time zone and shows *Good Noon* in the 12 o'clock hour. Files import needs the resident JinSB engine; **Paste Image** remains available in the other mode.
+
+The greeting and token idea is based on the supplied Atria Welcome Label example; this is a separate JinSB implementation.
 
 ## Tilcayo 1.0
 
@@ -44,7 +52,7 @@ python3 tools/build_repo.py
 node tests/tilcayo.cjs
 ```
 
-- `source/tweaks/Tilcayo/` — tweak script, settings manifest, and artwork.
+- `source/tweaks/` — tweak scripts, settings manifests, and artwork.
 - `repo/` — generated JinSB source: catalog, packaged tweaks, and icons served by GitHub Pages.
 - `tools/` — build and artwork scripts.
 - `tests/` — local checks for package integrity and tweak behavior.

@@ -1,0 +1,24 @@
+{
+  "id": "com.vityaig1.welcomelabel",
+  "name": "WelcomeLabel",
+  "version": "1.0",
+  "author": "VityaIG1",
+  "section": "Home Screen",
+  "description": "Put a personal greeting, a custom image and a solid or cycling text color on your Home Screen.",
+  "prefs": [
+    {
+      "key": "tip",
+      "title": "Tap the greeting on your Home Screen to edit its image, text and colors.",
+      "kind": "note"
+    },
+    {
+      "key": "vertical",
+      "title": "Move label down (pt)",
+      "kind": "slider",
+      "min": 0,
+      "max": 126,
+      "step": 2,
+      "default": 0
+    }
+  ]
+}

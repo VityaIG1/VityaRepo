@@ -1,0 +1,106 @@
+const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm'), crypto=require('node:crypto');
+const id='com.vityaig1.welcomelabel', base='source/tweaks/WelcomeLabel/';
+const entry=JSON.parse(fs.readFileSync('repo/repo.json')).packages.find(p=>p.id===id);
+assert.equal(entry.version,'1.0');
+const bytes=fs.readFileSync('repo/'+entry.file);
+assert.equal(crypto.createHash('sha256').update(bytes).digest('hex'),entry.sha256);
+assert.deepEqual(fs.readFileSync('repo/'+entry.icon),fs.readFileSync(base+'icon.png'));
+const pkg=JSON.parse(bytes), sprite=fs.readFileSync(base+'badge.png');
+assert(pkg.script.includes(sprite.toString('base64')));
+const probe=pkg.script.replace('  setupActions();','  Object.assign(probe,{greeting,expand,hex,rgb,cycle,resolved});\n  setupActions();');
+
+function simulate({resident=true,stored=new Map()}={}) {
+  const logs=[], calls={}, queue=new Map(), probeApi={};
+  let time=0,hour='12',tz='MSK',seq=0,change,toggle,front=null,locked=false,imgData,pasted=null;
+  function native(object={}) {
+    object.call=(sel,...a)=>sel==='respondsToSelector:' ? typeof object[a[0].replaceAll(':','_')]==='function' : object[sel.replaceAll(':','_')](...a);
+    object.isEqual_=other=>object===other; return object;
+  }
+  function view(frame=[0,0,390,844]) {
+    const v=native({kids:[],frame:()=>frame,bounds:()=>[0,0,frame[2],frame[3]],safeAreaInsets:()=>[48,0,24,0],
+      setFrame_:a=>{frame=Array.from(a);},window:()=>({}),isHidden:()=>!!v.hidden,setHidden_:x=>{v.hidden=x;},
+      superview:()=>v.parent,addSubview_:x=>{x.parent=v;v.kids.push(x);},removeFromSuperview:()=>{if(v.parent) v.parent.kids=v.parent.kids.filter(x=>x!==v);v.parent=null;},
+      setText_:x=>{v.str=x;},text:()=>v.str,setTextColor_:x=>{v.fg=x;},setImage_:x=>{v.img=x;},
+      setAccessibilityLabel_:x=>{v.desc=x;},sizeThatFits_:()=>[v.str?.length*9||40,36],
+      setTitle_forState_:x=>{v.caption=x;},setTag_:x=>{v.id=x;},tag:()=>v.id,
+      setImage_forState_:x=>{v.symbol=x;},addTarget_action_forControlEvents_:(target,sel,event)=>{v.target=target;v.sel=sel;assert.equal(event,64);},
+      layer:()=>native({setCornerRadius_:()=>{},setShadowRadius_:()=>{},setShadowOpacity_:()=>{},setShadowOffset_:()=>{}}),
+      endEditing_:()=>{},
+    });
+    for(const method of ['Font','UserInteractionEnabled','NumberOfLines','AccessibilityViewIsModal','IsAccessibilityElement','AdjustsFontSizeToFitWidth','MinimumScaleFactor','ContentMode','BackgroundColor','TextAlignment','BorderStyle','Placeholder','ClearButtonMode','AutocorrectionType','AutocapitalizationType','KeyboardAppearance','SpellCheckingType','TintColor']) v['set'+method+'_']=()=>{};
+    return v;
+  }
+  const root=view();
+  function controller(v=view()) {
+    const c=native({view:()=>v,viewIfLoaded:()=>v,setModalPresentationStyle_:()=>{},setModalInPresentation_:()=>{},
+      presentedViewController:()=>c.child,presentingViewController:()=>c.parent,presentViewController_animated_completion_:d=>{c.child=d;d.parent=c;},
+      dismissViewControllerAnimated_completion_:()=>{if(c.parent)c.parent.child=null;c.parent=null;},
+      setDelegate_:a=>{c.delegate=a;},setAllowsMultipleSelection_:()=>{},addAction_:()=>{}});
+    return c;
+  }
+  const ctl=controller(root), grid=native({homeScreenViewController:()=>ctl}), scene=native({homeScreenController:()=>grid}), mgr=native({embeddedDisplayWindowScene:()=>scene});
+  const app=native({accessibilityFrontMostApplication:()=>front,windowSceneManager:()=>mgr});
+  const keys=new Map(), names={H:()=>hour,'h:mm a':()=>hour+':00','MMM d, yyyy':()=> 'Jan 1, 2027',EEEE:()=> 'Friday',zzz:()=>tz};
+  function url(path) {return native({path:()=>path,URLByAppendingPathComponent_isDirectory_:n=>url(path+'/'+n),isFileURL:()=>true,startAccessingSecurityScopedResource:()=>true,stopAccessingSecurityScopedResource:()=>{}});}
+  function data(name,size=350) { return native({name,length:()=>size,writeToURL_atomically_:()=>{imgData=name;return true;}}); }
+  const pickerClass=native({instancesRespondToSelector_:()=>true,alloc:()=>native({initWithDocumentTypes_inMode_:(types,mode)=> {assert.deepEqual(Array.from(types),['public.image']);assert.equal(mode,0);return controller();}})});
+  const registry={
+    UIApplication:native({sharedApplication:()=>app}), SBLockScreenManager:native({sharedInstance:()=>native({isUILocked:()=>locked})}),
+    NSDate:{date:()=>({})}, NSTimeZone:{localTimeZone:()=>({name:()=>tz,secondsFromGMTForDate_:()=>0})}, NSLocale:{localeWithLocaleIdentifier_:a=>a},
+    NSDateFormatter:{alloc:()=>({init:()=>{let p;return {setLocale_:()=>{},setTimeZone_:()=>{},setDateFormat_:a=>{p=a;},stringFromDate_:()=>names[p]()};}})},
+    UIDevice:{currentDevice:()=>({systemVersion:()=> '27.0.1',model:()=> 'iPhone'})},
+    NSUserDefaults:{standardUserDefaults:()=>({stringForKey_:k=>stored.get(k),setObject_forKey_:(x,k)=>stored.set(k,x)})},
+    NSFileManager:{defaultManager:()=>({URLsForDirectory_inDomains_:()=>[url('/support')],fileExistsAtPath_:()=>!!imgData,attributesOfItemAtPath_error_:()=>({NSFileSize:350}),createDirectoryAtURL_withIntermediateDirectories_attributes_error_:()=>true,removeItemAtURL_error_:()=>{imgData=null;return true;}})},
+    NSData:{alloc:()=>({initWithBase64EncodedString_options_:()=>data('original cat')}),dataWithContentsOfURL_:a=>data(a.path().startsWith('/support')?imgData:'chosen file')},
+    UIImage:{imageWithData_:d=>({name:d.name,size:()=>[100,100]}),systemImageNamed_:n=>n},
+    UIImageView:{alloc:()=>({initWithFrame_:view})}, UILabel:{alloc:()=>({initWithFrame_:view})}, UIView:{alloc:()=>({initWithFrame_:view})},
+    UITextField:{alloc:()=>({initWithFrame_:view})}, UIButton:{buttonWithType_:()=>view()}, UIViewController:{alloc:()=>({init:controller})},
+    UIColor:{colorWithRed_green_blue_alpha_:(...a)=>a,labelColor:()=> 'label',secondaryLabelColor:()=> 'muted',systemBackgroundColor:()=> 'bg',secondarySystemBackgroundColor:()=> 'secondary'},
+    UIFont:{systemFontOfSize_weight_:()=>{},systemFontOfSize_:()=>{}}, UIDocumentPickerViewController:pickerClass,
+    UIAlertController:{alertControllerWithTitle_message_preferredStyle_:(t,m)=>Object.assign(controller(),{title:t,message:m})},
+    UIAlertAction:{actionWithTitle_style_handler_:()=>({})}, UIPasteboard:{generalPasteboard:()=>({dataForPasteboardType_:t=>t==='public.png' ? pasted : null})}
+  };
+  function register(s,fn,period=0){const i=++seq;queue.set(i,{at:time+s*1000,fn,period});return ()=>queue.delete(i);}
+  const env={probe:probeApi,Date:{now:()=>time},device:{model:'iPhone13,2'},cls:k=>registry[k],pref:k=>keys.get(k),log:(...s)=>logs.push(s.join(' ')),
+    onPrefs:f=>{change=f;},onSwitch:f=>{toggle=f;},whenGone:()=>{},after:(s,f)=>register(s,f),every:(s,f)=>register(s,f,s*1000),
+    hook:(c,s,f)=>{calls[c+' '+s]=f;}};
+  if(resident)env.newClass=(n,c,methods)=>({alloc:()=>({init:()=>({methods})})});
+  new vm.Script(probe).runInNewContext(env);
+  function advance(seconds){const target=time+seconds*1000;for(let i=0;i<3000;i++) {const a=[...queue].sort((a,b)=>a[1].at-b[1].at)[0];if(!a||a[1].at>target)break;const [k,o]=a;time=o.at;if(o.period)o.at+=o.period;else queue.delete(k);o.fn();}time=target;}
+  function click(b){assert(b && b.target,JSON.stringify(logs));if(resident)b.target.methods[b.sel][1](b.target,()=>{},b);else calls['UIControl sendAction:to:forEvent:'](b,()=>{},b.sel,b);advance(.09);}
+  const children=()=>ctl.child.view().kids[0].kids;
+  const find=s=>children().find(e=>e.caption===s||e.desc===s||e.symbol===s);
+  return {logs,calls,root,ctl,advance,click,children,find,queue,probeApi,stored,keys,change:()=>change(),toggle:bool=>toggle(bool),get image(){return imgData;},
+    night(){hour='3';tz='PST';},front(b){front=b?native({bundleIdentifier:()=>b}):null; calls['SpringBoard frontDisplayDidChange:'](app,()=>{},front);},lock(v){locked=v;},paste(v){pasted=v?data('pasted image'):null}}
+}
+
+for(const resident of [true,false]) {
+  const s=simulate({resident}); const f=s.probeApi;
+  assert.deepEqual([0,5,11,12,13,18,22].map(f.greeting),['Good Night','Good Morning','Good Morning','Good Noon','Good Afternoon','Good Evening','Good Night']);
+  assert.equal(f.expand('%ios% / %OTHER%',{IOS:'iOS 27'}),'iOS 27 / %OTHER%');
+  assert.equal(f.hex('a8c'),'#AA88CC'); assert.equal(f.hex('#zzz'),null);
+  assert.equal(f.cycle(9000),0); assert(f.rgb(0)[0]>f.rgb(0)[1]); assert(f.rgb(1/3)[1]>f.rgb(1/3)[0]);
+  s.advance(.1); const banner=s.root.kids[0];
+  assert.equal(banner.kids[1].str,'Good Noon  ·  iOS 27.0.1'); assert.equal(banner.kids[0].img.name,'original cat');
+  s.night(); assert.equal(f.resolved('%GREETING% · %TIMEZONE%'),'Good Night · PST');
+  s.click(banner); const input=s.children().find(v=>v.str==='%GREETING%  ·  %IOS%'); input.setText_('Hello %DEVICE%');
+  s.click(s.find('What are the template variables?'));
+  assert(s.ctl.child.child.message.includes('%IOS%')); assert(s.ctl.child.child.message.includes('%GREETING%'));
+  s.ctl.child.child.dismissViewControllerAnimated_completion_();
+  s.click(s.find('Text color')); s.click(s.find('RGB: Off')); s.click(s.find('Done'));
+  s.click(s.find('Change leading image'));
+  if(resident){s.click(s.find('Choose from Files'));const p=s.ctl.child.child; p.dismissViewControllerAnimated_completion_();p.delegate.methods['documentPicker:didPickDocumentsAtURLs:'][1](p.delegate,()=>{},p,[{isFileURL:()=>true,path:()=>'/tmp/image.png'}]);}
+  else {s.paste(true);s.click(s.find('Paste Image'));}
+  s.click(s.find('Save'));
+  assert.equal(s.ctl.child,null); assert.equal(banner.kids[1].str,'Hello iPhone13,2');
+  assert.equal(banner.kids[0].img.name,resident?'chosen file':'pasted image');
+  const start=banner.kids[1].fg; s.advance(.2); assert.notDeepEqual(banner.kids[1].fg,start);
+  s.front('test.app'); assert(banner.isHidden()); assert.equal(s.queue.size,1);
+  s.front(null); s.advance(.1); assert(!banner.isHidden());
+  s.lock(true); s.advance(1); assert(banner.isHidden());
+  s.lock(false); s.advance(1); s.keys.set('vertical',40); s.change(); assert.equal(banner.frame()[1],88);
+  s.toggle(false); assert(banner.isHidden());
+  assert.deepEqual(s.logs,[]);
+  const reload=simulate({resident,stored:s.stored}); reload.advance(.1); assert.equal(reload.root.kids[0].kids[1].str,'Hello iPhone13,2');
+}
+console.log('WelcomeLabel: assets, local-time greetings, template editor, image import and paste, RGB, persistence and cleanup OK');

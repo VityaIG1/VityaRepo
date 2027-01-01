@@ -12,6 +12,17 @@
    "file": "packages/com.vityaig1.tilcayo-1.0.json",
    "sha256": "2af1e0fe2106d01aa8790ad15854c1f0cfc31a25261997e38f13d84c3e5296dd",
    "icon": "icons/com.vityaig1.tilcayo.png"
+  },
+  {
+   "id": "com.vityaig1.welcomelabel",
+   "name": "WelcomeLabel",
+   "version": "1.0",
+   "author": "VityaIG1",
+   "description": "Put a personal greeting, a custom image and a solid or cycling text color on your Home Screen.",
+   "section": "Home Screen",
+   "file": "packages/com.vityaig1.welcomelabel-1.0.json",
+   "sha256": "24223fd2e7f9c91c6b64279ee17a50cbc8e85712771bb3eaf99ef531c5eaa1d4",
+   "icon": "icons/com.vityaig1.welcomelabel.png"
   }
  ],
  "icon": "icon.png"
