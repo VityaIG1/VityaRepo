@@ -41,7 +41,7 @@ def cookie(sides=9, inner=0.80):
 def emblem(unit):
     """The cookie with a back arrow inside, drawn on its own transparent layer."""
     shape = cookie()
-    arrow = [[(-0.36, 0.0), (0.24, 0.0)], [(-0.04, -0.30), (0.24, 0.0), (-0.04, 0.30)]]
+    arrow = [[(-0.44, 0.0), (0.30, 0.0)], [(-0.02, -0.38), (0.30, 0.0), (-0.02, 0.38)]]
     pts = shape + [p for line in arrow for p in line]
     left = min(p[0] for p in pts) * unit
     top = min(p[1] for p in pts) * unit
@@ -61,7 +61,7 @@ def emblem(unit):
             gp[x, y] = c
     layer.paste(grad, (0, 0), mask)
     dr = ImageDraw.Draw(layer)
-    stroke = round(unit * 0.16)
+    stroke = round(unit * 0.18)
     for path in arrow:
         line = [put(p) for p in path]
         dr.line(line, fill=ARROW + (255,), width=stroke, joint='curve')
@@ -77,7 +77,7 @@ def icon():
     layer = layer.crop(layer.getbbox())
     ratio = N * 0.86 / layer.height
     picture = layer.resize((round(layer.width * ratio), round(layer.height * ratio)), Image.Resampling.LANCZOS)
-    offset = (round(-N * 0.05), round(N * 1.06 - picture.height))
+    offset = (round(-N * 0.09), round(N * 1.11 - picture.height))
     shadow = Image.new('RGBA', (N, N))
     alpha = Image.new('L', (N, N))
     alpha.paste(picture.getchannel('A'), (offset[0] + round(N * 0.035), offset[1] + round(N * 0.045)))

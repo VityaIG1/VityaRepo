@@ -112,7 +112,7 @@
   // ---------- state ----------
   let switched = true;          // the tweak's switch in JinSB
   let config = null;
-  let win = null, layers = null, strips = null;
+  let win = null, hostView = null, layers = null, strips = null;
   let viewW = 0, viewH = 0, safeTop = 0, safeBottom = 0;
   let g = null;                 // the running gesture
   let driver = null, tweens = [], hapticGen = null;
@@ -164,8 +164,8 @@
     p.applyTransform_(transformFor(cx, cy, dir, D));
     return p;
   }
-  function makeLayers() {
-    const Shape = klass('CAShapeLayer'); if (!Shape) return null;
+  function makeLayers(host) {
+    const Shape = klass('CAShapeLayer'); if (!Shape) { note(new Error('CAShapeLayer is not available')); return null; }
     const L = {};
     for (const key of ['ring', 'drop', 'arrow']) {
       const l = Shape.layer();
@@ -173,8 +173,8 @@
       l.setHidden_(true); l.setOpacity_(0);
       L[key] = l;
     }
-    const parent = read(win, 'layer');
-    if (!parent) return null;
+    const parent = read(host, 'layer') || read(win, 'layer');
+    if (!parent) { note(new Error('the drop window has no layer')); return null; }
     parent.addSublayer_(L.ring); parent.addSublayer_(L.drop); parent.addSublayer_(L.arrow);
     return L;
   }
@@ -388,41 +388,66 @@
   }
 
   // ---------- window ----------
+  // Is SpringBoard the app in front? In a third-party app the edge swipe belongs to iOS itself.
+  function springboardFront() {
+    try {
+      const app = klass('UIApplication').sharedApplication();
+      if (!has(app, 'accessibilityFrontMostApplication')) return true;
+      const front = app.accessibilityFrontMostApplication();
+      if (!front || !has(front, 'bundleIdentifier')) return true;
+      return String(front.bundleIdentifier()) === 'com.apple.springboard';
+    } catch (_) { return true; }
+  }
   function probe() {
     config = settings();
     if (!switched || !config.enabled) { hideAll(); return; }
     if (panel) { hideWin(); return; }
     const app = klass('UIApplication').sharedApplication();
-    const scene = read(read(app, 'windowSceneManager'), 'embeddedDisplayWindowScene');
+    const mgr = read(app, 'windowSceneManager');
+    const scene = read(mgr, 'embeddedDisplayWindowScene') || read(mgr, 'activeDisplayWindowScene');
     if (!scene) { hideWin(); return; }
-    const screen = read(scene, 'screen'), sb = screen ? read(screen, 'bounds') : null;
-    if (Array.isArray(sb) && sb.length >= 4) { viewW = Number(sb[2]) || viewW; viewH = Number(sb[3]) || viewH; }
+    if (!ensureWin(scene)) return;
     if (!ensureStrips(scene)) return;
-    strips.left.setHidden_(config.side === 'Right');
-    strips.right.setHidden_(config.side === 'Left');
-    const h = home();
-    if (!h) { if (win && !win.isHidden()) win.setHidden_(true); return; }
-    if (!ensureWin(h)) return;
+    const front = springboardFront();
+    strips.left.setHidden_(config.side === 'Right' || !front);
+    strips.right.setHidden_(config.side === 'Left' || !front);
     if (win.isHidden()) win.setHidden_(false);
-    if (!ready) { ready = true; log('Backdrop 1.0: ready'); }
+    if (!ready) { ready = true; log('Backdrop 1.0: ready' + (front ? '' : ', SpringBoard is not in front')); }
   }
-  function ensureWin(h) {
-    const b = h.root.bounds(); if (!Array.isArray(b) || b.length < 4) return false;
-    const si = read(h.root, 'safeAreaInsets');
-    viewW = Number(b[2]) || viewW; viewH = Number(b[3]) || viewH;
-    if (Array.isArray(si) && si.length === 4) { safeTop = Number(si[0]) || 0; safeBottom = Number(si[2]) || 0; }
+  // The drop window is made the way the working JinSB overlays make theirs: initWithWindowScene:, a root view
+  // controller and the shape layers on that controller's view.
+  function ensureWin(scene) {
+    const screen = read(scene, 'screen'), b = screen ? read(screen, 'bounds') : null;
+    if (Array.isArray(b) && b.length >= 4) { viewW = Number(b[2]) || viewW; viewH = Number(b[3]) || viewH; }
+    if (!viewW || !viewH) return false;
     if (!win) {
-      win = klass('UIWindow').alloc().initWithFrame_([0, 0, viewW, viewH]);
-      win.setBackgroundColor_(klass('UIColor').clearColor());
-      win.setOpaque_(false);
+      const clear = klass('UIColor').clearColor();
+      try { win = klass('UIWindow').alloc().initWithWindowScene_(scene); } catch (_) { win = null; }
+      if (!win) { note(new Error('no drop window')); return false; }
+      win.setFrame_([0, 0, viewW, viewH]);
+      win.setBackgroundColor_(clear);
+      if (has(win, 'setOpaque:')) win.setOpaque_(false);
       if (has(win, 'setUserInteractionEnabled:')) win.setUserInteractionEnabled_(false);
-      if (h.scene && has(win, 'setWindowScene:')) win.setWindowScene_(h.scene);
       win.setWindowLevel_(100000000);
+      const page = klass('UIViewController').alloc().init();
+      if (page) {
+        const pv = page.view();
+        if (pv) {
+          pv.setFrame_([0, 0, viewW, viewH]);
+          pv.setBackgroundColor_(clear);
+          if (has(pv, 'setUserInteractionEnabled:')) pv.setUserInteractionEnabled_(false);
+          win.setRootViewController_(page);
+          hostView = pv;
+        }
+      }
+      const si = read(hostView || win, 'safeAreaInsets');
+      if (Array.isArray(si) && si.length === 4) { safeTop = Number(si[0]) || safeTop; safeBottom = Number(si[2]) || safeBottom; }
       win.setHidden_(true);
-      layers = makeLayers();
+      layers = makeLayers(hostView || win);
       if (!layers) return false;
     } else if (viewW !== win.bounds()[2] || viewH !== win.bounds()[3]) {
       win.setFrame_([0, 0, viewW, viewH]);
+      if (hostView) hostView.setFrame_([0, 0, viewW, viewH]);
       for (const key of ['ring', 'drop', 'arrow']) layers[key].setFrame_([0, 0, viewW, viewH]);
     }
     return true;
@@ -593,7 +618,7 @@
     if (panel) return;
     const h = home();
     if (!h) { log('Backdrop: open the Home Screen to change Backdrop settings'); return; }
-    if (h.ctl && h.ctl.presentedViewController && h.ctl.presentedViewController()) return;
+    if (h.controller && h.controller.presentedViewController && h.controller.presentedViewController()) return;
     const ctl = klass('UIViewController').alloc().init();
     if (!ctl) return;
     setupActions();
@@ -602,7 +627,7 @@
     const view = ctl.view();
     view.setFrame_([0, 0, viewW, viewH]);
     panel = { ctl, view, actions: [], scroll: null };
-    h.ctl.presentViewController_animated_completion_(ctl, true, null);
+    h.controller.presentViewController_animated_completion_(ctl, true, null);
     after(0.03, () => safe(() => { if (panel && panel.ctl === ctl) renderPanel(true); }));
     hideWin();
   }
