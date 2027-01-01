@@ -18,11 +18,22 @@
    "name": "AppResolution for Telegram",
    "version": "1.0",
    "author": "VityaIG1",
-   "description": "Experimental centered viewport in Telegram. This changes layout, not render resolution.",
+   "description": "Fits Telegram visually to a custom width and height. Does not change render resolution.",
    "section": "Apps",
    "app": "ph.telegra.Telegraph",
    "file": "packages/com.vityaig1.appresolution.telegram-1.0.json",
-   "sha256": "85509a4660d1ae6a48f4faa8f92030eaef542c08484ab4d876098b308320c9ed"
+   "sha256": "595cf9647cb977a80030a08133467c9e376f7712735f70cabc7a6d2f63df3578"
+  },
+  {
+   "id": "com.vityaig1.tilcayo",
+   "name": "Tilcayo",
+   "version": "1.0",
+   "author": "VityaIG1",
+   "description": "A tiny cat roams your Home Screen and shades nearby icon corners.",
+   "section": "Home Screen",
+   "file": "packages/com.vityaig1.tilcayo-1.0.json",
+   "sha256": "293cd84e27b81954b567dfd9f01e32cd864f2dcfbd34234a583b6ed01b4bb661",
+   "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],
  "icon": "icon.png"

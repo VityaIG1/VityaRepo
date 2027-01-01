@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # builds the jinsb source: source/ -> repo/ (repo.json, packages/*.json, icons/)
-import hashlib, json, os, re, shutil, sys
+import base64, hashlib, json, os, re, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(ROOT, 'source')
@@ -62,6 +62,18 @@ for name in sorted(os.listdir(tweaks)) if os.path.isdir(tweaks) else []:
     body['prefs'] = p.get('prefs', [])
     with open(js, encoding='utf-8') as f:
         body['script'] = f.read()
+    token = '/* TILCAYO_ASSETS */ {}'
+    if p['id'] == 'com.vityaig1.tilcayo':
+        if body['script'].count(token) != 1:
+            die(f'{name}: expected one sprite placeholder')
+        art = {}
+        for key in ('walk-0', 'walk-1', 'walk-2', 'corners'):
+            with open(os.path.join(d, key + '.png'), 'rb') as f:
+                png = f.read(16385)
+            if not png.startswith(b'\x89PNG\r\n\x1a\n') or len(png) > 16384:
+                die(f'{name}: {key}.png must be a PNG of at most 16 KiB')
+            art[key] = base64.b64encode(png).decode('ascii')
+        body['script'] = body['script'].replace(token, json.dumps(art, separators=(',', ':')))
     data = json.dumps(body, ensure_ascii=False, indent=1).encode('utf-8')
     rel = f'packages/{p["id"]}-{p["version"]}.json'
     with open(os.path.join(OUT, rel), 'wb') as f:

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>VityaRepo — источник твиков для jinsb</title>
-<meta name="description" content="Источник твиков для jinsb на iOS 27.0–27.2.1. AppResolution: сохранение размеров и экспериментальная настройка области Telegram.">
+<meta name="description" content="Источник твиков для jinsb на iOS 27.0–27.2.1: AppResolution и Tilcayo.">
 <meta name="theme-color" content="#f2f2f7">
 <style>
 *,*::before,*::after{box-sizing:border-box}
@@ -101,10 +101,10 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
   <section class="hero">
     <div>
       <h1>Свой источник твиков для jinsb</h1>
-      <p class="lead">AppResolution сохраняет размер через меню иконки. Экспериментальный пакет для Telegram меняет область интерфейса внутри приложения, не меняя системную сцену.</p>
+      <p class="lead">AppResolution меняет видимую область Telegram. Tilcayo гуляет по домашнему экрану и затемняет уголки иконок рядом с собой.</p>
       <div class="actions">
         <a class="btn" href="#add">Как подключить</a>
-        <a class="btn ghost" href="#tweak">Что делает твик</a>
+        <a class="btn ghost" href="#tweak">Твики</a>
       </div>
     </div>
     <div class="phone-wrap">
@@ -132,7 +132,7 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
     <ol class="steps">
       <li>Открой jinsb и перейди на вкладку Sources.</li>
       <li>Нажми «+» и вставь адрес источника.</li>
-      <li>Для меню иконки установи AppResolution. Для эксперимента с Telegram установи AppResolution for Telegram.</li>
+      <li>Установи нужный твик. Tilcayo и AppResolution включаются во вкладке Tweaks, пакет Telegram — во вкладке Apps.</li>
     </ol>
     <p class="note">Если jinsb просит адрес папки, а не файла, вставь <code>https://vityaig1.github.io/VityaRepo/repo</code>.</p>
   </section>
@@ -152,10 +152,27 @@ code{font:13px/1.4 var(--mono);background:rgba(60,60,67,.08);padding:2px 6px;bor
         <li><b>Меню</b><span>долгое нажатие на иконку приложения → AppResolution</span></li>
         <li><b>Формат</b><span><code>WIDTHxHEIGHT</code> — <code>1080x1080</code> или <code>1080:1080</code>; разделитель в середине обязателен</span></li>
         <li><b>Apply</b><span>сохраняет и копирует размер для настройки в JinSB</span></li>
-        <li><b>Telegram</b><span>JinSB → Apps → Telegram → AppResolution for Telegram: заполни Viewport и нажми Inject</span></li>
+        <li><b>Telegram</b><span>JinSB → Apps → Telegram → AppResolution for Telegram: заполни Viewport, нажми Inject и открой Telegram</span></li>
         <li><b>Полный экран</b><span>очисти Viewport или выключи пакет Telegram</span></li>
       </ul>
       <p class="status-note">Если установлена 1.1, удали её и установи 1.0 заново. Область Telegram — эксперимент: фактическое разрешение рендера не меняется.</p>
+    </div>
+  </section>
+
+  <section class="block" id="tilcayo">
+    <h2>Tilcayo <span class="ver">1.0</span></h2>
+    <div class="card">
+      <div class="tweak-head">
+        <img class="appicon" src="repo/icons/com.vityaig1.tilcayo.png" width="56" height="56" alt="Иконка Tilcayo">
+        <div><h3>Tilcayo</h3><p class="sub">VityaIG1 · Home Screen · iOS 27</p></div>
+        <span class="badge">в источнике</span>
+      </div>
+      <ul class="list">
+        <li><b>Patrol</b><span>ходит туда-сюда по экрану и меняет ряд у края</span></li>
+        <li><b>DVD</b><span>движется по диагонали и отскакивает от границ экрана</span></li>
+        <li><b>Wander</b><span>гуляет, время от времени меняя направление</span></li>
+        <li><b>Настройки</b><span>скорость движения и анимации отдельно, радиус затемнения уголков иконок</span></li>
+      </ul>
     </div>
   </section>
 

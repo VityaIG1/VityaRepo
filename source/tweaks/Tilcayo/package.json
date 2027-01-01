@@ -1,0 +1,15 @@
+{
+  "id": "com.vityaig1.tilcayo",
+  "name": "Tilcayo",
+  "version": "1.0",
+  "author": "VityaIG1",
+  "section": "Home Screen",
+  "description": "A tiny cat roams your Home Screen and shades nearby icon corners.",
+  "prefs": [
+    { "key": "mode", "title": "Movement", "kind": "choice", "options": ["Patrol", "DVD", "Wander"], "default": "Patrol" },
+    { "key": "speed", "title": "Movement speed (pt/s)", "kind": "slider", "min": 20, "max": 240, "step": 5, "default": 80 },
+    { "key": "gait", "title": "Animation speed (frames/s)", "kind": "slider", "min": 2, "max": 16, "step": 1, "default": 8 },
+    { "key": "shade", "title": "Shade nearby icon corners", "kind": "switch", "default": true },
+    { "key": "radius", "title": "Shade radius (pt)", "kind": "slider", "min": 45, "max": 160, "step": 5, "default": 100 }
+  ]
+}

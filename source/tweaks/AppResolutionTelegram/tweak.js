@@ -1,135 +1,108 @@
-// AppResolution 1.0 — optional UIKit viewport, running in the target app only.
-// Leave the window, window scene, screen and renderer untouched.
+// AppResolution 1.0 — an in-app presentation transform. No scene, renderer or window changes.
 (() => {
-  const TARGET = "ph.telegra.Telegraph";
-  const actual = String(cls("NSBundle").mainBundle().bundleIdentifier() || "unknown");
-  if (actual !== TARGET) {
-    log("AppResolution: skipped; expected", TARGET, "but running in", actual);
-    return;
-  }
+  const VERSION = '1.0', ID = 'ph.telegra.Telegraph';
+  const kind = name => cls(name);
+  const send = (obj, selector, ...args) => obj.call(selector, ...args);
+  const has = (obj, selector) => !!obj && !!send(obj, 'respondsToSelector:', selector);
+  const same = (a, b) => !!a && !!b && (a === b || !!a.isEqual_(b));
+  if (String(kind('NSBundle').mainBundle().bundleIdentifier()) !== ID) return;
+  const identity = [1, 0, 0, 1, 0, 0];
+  const equal = (a, b, e = 1e-4) => Array.isArray(a) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < e);
+  const rect = v => Array.isArray(v) && v.length === 4 && v.every(Number.isFinite) && v[2] > 1 && v[3] > 1;
+  let enabled = true, size, owned, scheduled = false, last = '', revision = 0;
 
-  const VERSION = "1.0";
-  const rect = value => Array.isArray(value) && value.length === 4 && value.every(Number.isFinite) && value[2] > 0 && value[3] > 0;
-  const near = (a, b, tolerance = 0.51) => Array.isArray(a) && a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < tolerance);
-  const same = (a, b) => !!a && !!b && !!a.isEqual_(b);
-  let enabled = true, saved = null, lastStatus = "", generation = 0;
-
-  function status(value) {
-    if (value === lastStatus) return;
-    lastStatus = value;
-    log("AppResolution:", value);
+  function status(text) {
+    if (last !== text) { last = text; log('AppResolution Telegram:', text); }
   }
-  function parse(raw) {
-    const m = /^(\d{2,5})\s*[xX:\u00d7]\s*(\d{2,5})$/.exec(raw);
+  function parse(value) {
+    const m = /^(\d{2,5})\s*[xX:\u00d7]\s*(\d{2,5})$/.exec(String(value || '').trim());
     if (!m) return null;
-    const w = Number(m[1]), h = Number(m[2]);
-    return Math.min(w, h) >= 100 && Math.max(w, h) <= 8192 ? [w, h] : null;
-  }
-  function geometry(bounds, size, scale) {
-    const [x, y, w, h] = bounds;
-    const fit = Math.min(1, w * scale / size[0], h * scale / size[1]);
-    const vw = Math.floor(size[0] * fit + 1e-7) / scale;
-    const vh = Math.floor(size[1] * fit + 1e-7) / scale;
-    return [x + Math.round((w - vw) * scale / 2) / scale, y + Math.round((h - vh) * scale / 2) / scale, vw, vh];
-  }
-  function restore() {
-    if (!saved) return;
-    const old = saved;
-    saved = null;
-    const parent = old.view.superview();
-    if (same(parent, old.parent) && near(old.view.frame(), old.applied)) {
-      const bounds = parent.bounds();
-      old.view.setFrame_(rect(bounds) ? bounds : old.original);
-    }
-    if (!old.clips && old.view.clipsToBounds()) old.view.setClipsToBounds_(false);
+    const pair = [+m[1], +m[2]];
+    return pair.every(v => v >= 100 && v <= 8192) ? pair : null;
   }
   function array(value) {
     if (Array.isArray(value)) return value;
-    if (!value || typeof value.count !== "function" || typeof value.objectAtIndex_ !== "function") return null;
+    if (!has(value, 'count') || !has(value, 'objectAtIndex:')) return [];
     const n = Number(value.count());
-    if (!Number.isSafeInteger(n) || n < 0 || n > 64) return null;
-    return Array.from({ length: n }, (_, i) => value.objectAtIndex_(i));
+    return Number.isSafeInteger(n) && n >= 0 && n < 64 ? Array.from({ length: n }, (_, i) => value.objectAtIndex_(i)) : [];
   }
-  function keyWindow(app) {
-    const connected = app.connectedScenes();
-    const scenes = array(Array.isArray(connected) ? connected : connected && connected.allObjects());
-    if (!scenes) return { wait: "could not read connected scenes" };
-    const WindowScene = cls("UIWindowScene");
-    if (!WindowScene) return { wait: "UIWindowScene unavailable" };
-    for (const scene of scenes) {
-      if (!scene.isKindOfClass_(WindowScene) || Number(scene.activationState()) !== 0) continue;
-      const win = scene.keyWindow();
-      if (win && Number(win.windowLevel()) === 0 && !win.isHidden()) return { scene, win };
+  function normal(win) {
+    return !!win && !win.isHidden() && Math.abs(Number(win.windowLevel())) < 0.01 && !!win.rootViewController();
+  }
+  function findWindow(hint) {
+    if (normal(hint)) return hint;
+    const app = kind('UIApplication').sharedApplication();
+    if (has(app, 'keyWindow') && normal(app.keyWindow())) return app.keyWindow();
+    const scenes = has(app, 'connectedScenes') && app.connectedScenes();
+    for (const scene of array(Array.isArray(scenes) ? scenes : has(scenes, 'allObjects') ? scenes.allObjects() : null)) {
+      if (!has(scene, 'windows')) continue;
+      if (has(scene, 'keyWindow') && normal(scene.keyWindow())) return scene.keyWindow();
+      const win = array(scene.windows()).find(normal);
+      if (win) return win;
     }
-    return { wait: "no active key window" };
+    return has(app, 'windows') ? array(app.windows()).find(normal) : null;
   }
-  function apply(size) {
-    const app = cls("UIApplication").sharedApplication();
-    if (!app || Number(app.applicationState()) !== 0) return { wait: "app is not active" };
-    const active = keyWindow(app);
-    if (active.wait) return active;
-    const root = active.win.rootViewController();
-    if (!root) return { wait: "no root controller" };
-    if (root.presentedViewController()) return { wait: "close the open dialog first" };
+  function restore() {
+    if (!owned) return;
+    const { view, original, transform } = owned;
+    owned = null;
+    if (equal(view.transform(), transform)) view.setTransform_(original);
+  }
+  function apply(hint) {
+    if (!enabled || !size) { restore(); return true; }
+    const win = findWindow(hint);
+    if (!win) return false;
+    const root = win.rootViewController();
     const view = root.viewIfLoaded();
-    const parent = view && view.superview();
-    if (!parent) return { wait: "root view not attached" };
-    if (saved && (!same(saved.view, view) || !same(saved.parent, parent))) restore();
-    const bounds = parent.bounds(), frame = view.frame(), transform = view.transform();
-    if (!rect(bounds) || !rect(frame)) return { wait: "missing root geometry" };
-    if (!near(transform, [1, 0, 0, 1, 0, 0], 1e-6)) return { wait: "non-identity root transform" };
-    if (!near(frame, bounds) && (!saved || !near(frame, saved.applied))) {
-      restore();
-      return { wait: "root uses a custom layout" };
+    if (!view || !view.superview()) return false;
+    if (owned && !same(owned.view, view)) restore();
+    const bounds = view.bounds(), parent = view.superview().bounds();
+    if (!rect(bounds) || !rect(parent)) return false;
+    const current = view.transform();
+    if (!equal(current, identity) && (!owned || !equal(current, owned.transform))) return false;
+    const width = Math.min(bounds[2], parent[2]), height = Math.min(bounds[3], parent[3]);
+    const scene = has(win, 'windowScene') && win.windowScene();
+    const screen = (has(scene, 'screen') && scene.screen()) || kind('UIScreen').mainScreen();
+    const scale = Math.max(1, Number(screen.scale()) || 1);
+    const fit = Math.min(1 / scale, width / size[0], height / size[1]);
+    const w = size[0] * fit, h = size[1] * fit;
+    const matrix = [w / bounds[2], 0, 0, h / bounds[3], 0, 0];
+    if (equal(matrix, identity)) { restore(); status('Viewport already matches the window'); return true; }
+    if (!equal(current, matrix)) {
+      if (!owned) owned = { view, original: current.slice(), transform: matrix };
+      owned.transform = matrix;
+      view.setTransform_(matrix);
     }
-    const screen = active.scene.screen();
-    const scale = screen ? Number(screen.scale()) : 0;
-    if (!Number.isFinite(scale) || scale < 1) return { wait: "screen scale unavailable" };
-    const target = geometry(bounds, size, scale);
-    if (!rect(target)) return { wait: "invalid viewport geometry" };
-    if (near(target, bounds)) {
-      restore();
-      return { done: "viewport fits the full view" };
-    }
-    if (!saved) saved = { view, parent, original: frame, clips: !!view.clipsToBounds(), applied: target };
-    saved.applied = target;
-    if (!near(frame, target)) view.setFrame_(target);
-    if (!near(view.frame(), target)) {
-      restore();
-      return { done: "app kept its own layout" };
-    }
-    if (!view.clipsToBounds()) view.setClipsToBounds_(true);
-    return { done: `${size.join("x")} viewport set at ${target.join(",")} pt` };
+    if (!equal(view.transform(), matrix)) return false;
+    status(`${size.join('x')} → ${Math.round(w)}x${Math.round(h)} pt (display only)`);
+    return true;
+  }
+  function attempt(win) {
+    try { return apply(win); }
+    catch (error) { try { restore(); } catch (_) {} status(`Viewport not applied: ${error}`); return false; }
+  }
+  function onWindow(win) {
+    if (scheduled || !enabled || !size || !normal(win)) return;
+    scheduled = true;
+    const token = revision;
+    after(0.05, () => { scheduled = false; if (token === revision) attempt(win); });
   }
   function refresh() {
-    const token = ++generation;
-    try {
-      const raw = String(pref("viewport") || "").trim();
-      const size = parse(raw);
-      if (!enabled || !size) {
-        restore();
-        status(!enabled ? "viewport disabled" : raw ? "invalid Viewport; using full size" : "Viewport is empty; using full size");
-        return;
-      }
-      const delays = [0.25, 0.75, 1.5];
-      const attempt = step => {
-        if (token !== generation) return;
-        try {
-          const result = apply(size);
-          if (result.done) status(result.done);
-          else if (step === delays.length) status(`viewport not applied: ${result.wait}`);
-          else after(delays[step], () => attempt(step + 1));
-        } catch (error) { failed(error); }
-      };
-      attempt(0);
-    } catch (error) { failed(error); }
+    const token = ++revision;
+    size = parse(pref('viewport'));
+    if (!enabled || !size) { attempt(); status(enabled ? 'Viewport is empty or invalid; full screen' : 'disabled'); return; }
+    if (!attempt()) after(0.6, () => {
+      if (token === revision && !attempt()) status('Waiting for Telegram’s key window or layout');
+    });
   }
-  function failed(error) {
-    try { restore(); } catch (_) {}
-    status(`viewport stopped: ${String(error)}`);
+  for (const selector of ['becomeKeyWindow', 'layoutSubviews']) {
+    hook('UIWindow', selector, (self, orig) => {
+      orig();
+      try { onWindow(self); } catch (error) { status(`Window event ignored: ${error}`); }
+    });
   }
-  log("AppResolution", VERSION, "viewport ready (bounded startup)", TARGET);
   onPrefs(refresh);
   onSwitch(value => { enabled = !!value; refresh(); });
-  refresh();
+  log('AppResolution Telegram', VERSION, 'ready (window events)');
+  after(0.05, refresh);
 })();
