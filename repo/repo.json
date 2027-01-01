@@ -7,10 +7,10 @@
    "name": "Tilcayo",
    "version": "2.0",
    "author": "VityaIG1",
-   "description": "Meet up to ten Home Screen cats. Pick them up, set them on icons, or watch them roam and do Dock parkour.",
+   "description": "Bring up to ten Tilcayo cats to your Home Screen. Pick them up, sit them on icons, watch them roam, nap on the Dock and do parkour. Ideas or feedback? Message @VityaV on Telegram.",
    "section": "Home Screen",
    "file": "packages/com.vityaig1.tilcayo-2.0.json",
-   "sha256": "2a3d9e9050aaa037250623475e74978b813be9871d16adbc8ac7797f69b62203",
+   "sha256": "1ef021f1c620db897cc0fa5562f9644920a94e062ada09f7fb00740279a99ead",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],
