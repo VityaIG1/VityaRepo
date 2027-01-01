@@ -4,11 +4,11 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Gestures",
-  "description": "Material edge-swipe back gesture: a glass drop with an arrow follows your finger from the screen edge. Works on the Home Screen and, added to an app from the settings screen, inside that app.",
+  "description": "Android-style back gesture for iOS: swipe in from either screen edge, drag the Material 3 Expressive cookie along the edge and let go to go back. Works on the Home Screen and in any app you add from the Backdrop settings screen.",
   "prefs": [
     {
       "key": "enabled",
-      "title": "Back gesture",
+      "title": "Enable back gesture",
       "kind": "switch",
       "default": true
     },
@@ -23,7 +23,7 @@
     },
     {
       "key": "side",
-      "title": "Active edge",
+      "title": "Swipe from edge",
       "kind": "choice",
       "options": [
         "Both",
@@ -34,13 +34,13 @@
     },
     {
       "key": "animation",
-      "title": "Teardrop animation",
+      "title": "Cookie animation",
       "kind": "switch",
       "default": true
     },
     {
       "key": "theme",
-      "title": "Appearance",
+      "title": "Theme",
       "kind": "choice",
       "options": [
         "Dark",
@@ -50,7 +50,7 @@
     },
     {
       "key": "openSettings",
-      "title": "Backdrop settings screen",
+      "title": "Backdrop settings",
       "kind": "choice",
       "options": [
         "Open"
@@ -59,7 +59,7 @@
     },
     {
       "key": "credit",
-      "title": "Material 3 Expressive gesture by VityaIG1. Open the settings screen above to tune it live.",
+      "title": "Material 3 Expressive back gesture by VityaIG1. Open Backdrop settings to tune the gesture, appearance and apps.",
       "kind": "note"
     }
   ]

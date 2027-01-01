@@ -118,7 +118,7 @@
   let viewW = 0, viewH = 0, safeTop = 0, safeBottom = 0;
   let g = null;                 // the running gesture
   let driver = null, tweens = [], hapticGen = null;
-  let panel = null, preview = null, actions = null, tagSeq = 0, stopProbe = null;
+  let panel = null, preview = null, actions = null, tagSeq = 0, stopProbe = null, appsOpen = false;
   let ready = false;
 
   const palette = () => THEME[(config && config.theme) || 'Dark'] || THEME.Dark;
@@ -813,7 +813,7 @@
     P.view.addSubview_(scroll); P.scroll = scroll;
     const top = safeTop + 8;
     text(scroll, 'Backdrop', [M + 6, top, W - 130, 40], 32, 0.4, pal.on);
-    text(scroll, 'Material edge swipe back gesture', [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
+    text(scroll, 'Material 3 Expressive back gesture', [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
     pill(scroll, [W - M - 78, top + 12, 78, 40], 'Done', pal.accent, pal.onAccent, closePanel);
     let y = top + 86;
     // Gesture card
@@ -826,22 +826,22 @@
     slider(c1, [18, 136, cw - 36, 38], st.sensitivity, pal, v => { val.setText_(v + '%'); setPref('sensitivity', v); if (config) config.sensitivity = v; });
     text(c1, 'Active edge', [22, 184, 200, 24], 16, 0.3, pal.on);
     segment(c1, [22, 212, cw - 44, 46], ['Both', 'Left', 'Right'], st.side, pal, v => { setPref('side', v); if (config) config.side = v; });
-    text(c1, 'Teardrop animation', [22, 278, cw - 110, 24], 16, 0.3, pal.on);
+    text(c1, 'Cookie animation', [22, 278, cw - 110, 24], 16, 0.3, pal.on);
     toggle(c1, [cw - 22 - 56, 272, 56, 34], st.animation, pal, v => { setPref('animation', v); if (config) config.animation = v; });
     y += 320 + 14;
     // Look card
     const c2 = card(scroll, [M, y, cw, 156], pal);
-    text(c2, 'Look', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
+    text(c2, 'Appearance', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
     text(c2, 'Theme', [22, 58, 120, 24], 16, 0.3, pal.on);
     segment(c2, [22, 90, cw - 44, 48], ['Dark', 'Light'], st.theme, pal, v => switchTheme(v));
     y += 156 + 14;
     // Apps card: add Backdrop to any installed app
     const apps = installedApps();
     if (apps.length) {
-      const ah = 78 + apps.length * 46, ca = card(scroll, [M, y, cw, ah], pal);
+      const listH = appsOpen ? apps.length * 46 : 0, ah = 78 + listH + 54, ca = card(scroll, [M, y, cw, ah], pal);
       text(ca, 'Apps', [22, 16, cw - 44, 26], 20, 0.3, pal.on);
-      text(ca, 'Tap an app to add Backdrop, then Inject it in JinSB · Apps', [22, 44, cw - 44, 20], 12.5, 0, pal.onVar);
-      apps.forEach((a, i) => {
+      text(ca, 'Tap an app to add Backdrop to it, then Inject it in JinSB → Apps', [22, 44, cw - 44, 20], 12.5, 0, pal.onVar);
+      if (appsOpen) apps.forEach((a, i) => {
         const added = appAdded(a.id), rw = cw - 28;
         const row = klass('UIView').alloc().initWithFrame_([14, 74 + i * 46, rw, 40]);
         row.setBackgroundColor_(rgba(pal.surface2, 1)); round(row, 20);
@@ -850,6 +850,9 @@
         pill(row, [rw - 96, 6, 88, 28], added ? 'Added' : 'Add', added ? pal.surface : pal.accent, added ? pal.onVar : pal.onAccent,
           () => { if (added) return; addAppFor(a.id); renderPanel(false); });
       });
+      const bar = pill(ca, [14, 74 + listH + 4, cw - 28, 42], appsOpen ? 'Hide installed apps' : 'Show all installed apps',
+        pal.surface2, pal.accent, () => { appsOpen = !appsOpen; renderPanel(false); });
+      text(bar, appsOpen ? '▴' : '▾', [cw - 28 - 40, 10, 28, 22], 16, 0.3, pal.accent, 1);
       y += ah + 14;
     }
     // Preview card
@@ -859,7 +862,7 @@
     const canvas = klass('UIView').alloc().initWithFrame_(cf);
     canvas.setBackgroundColor_(rgba(pal.surface2, 1)); round(canvas, 24); canvas.setClipsToBounds_(true);
     c3.addSubview_(canvas);
-    text(c3, 'Swipe inward from a screen edge to go Back', [22, 160, cw - 44, 22], 13, 0, pal.onVar);
+    text(c3, 'Swipe in from an edge to go back', [22, 160, cw - 44, 22], 13, 0, pal.onVar);
     const L = makeLayers(canvas);
     if (L) {
       preview = { layers: L, w: cf[2], h: cf[3], t0: now() };

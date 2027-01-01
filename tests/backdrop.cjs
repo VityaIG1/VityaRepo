@@ -19,7 +19,7 @@ const side = pkg.prefs.find(p => p.key === 'side');
 assert.deepEqual(side.options, ['Both', 'Left', 'Right']);
 const theme = pkg.prefs.find(p => p.key === 'theme');
 assert.deepEqual(theme.options, ['Dark', 'Light']);
-for (const token of ["vigBackdropPan:", "UIPanGestureRecognizer", "addGestureRecognizer_(", "setWindowLevel_(1100)", "locationInView:", "setCornerRadius_", "systemImageNamed:", "snapshotViewAfterScreenUpdates:", "closeFolderAnimated:", "setContentOffset:animated:", "newClass('VIGBackdropActions'", "setPref('enabled'", "Material edge swipe back gesture", "inApp = ()", "function appBack", "function installedApps", "function addAppFor", "allInstalledApplications", "popViewControllerAnimated:", "dismissViewControllerAnimated:completion:"]) {
+for (const token of ["vigBackdropPan:", "UIPanGestureRecognizer", "addGestureRecognizer_(", "setWindowLevel_(1100)", "locationInView:", "setCornerRadius_", "systemImageNamed:", "snapshotViewAfterScreenUpdates:", "closeFolderAnimated:", "setContentOffset:animated:", "newClass('VIGBackdropActions'", "setPref('enabled'", "Material 3 Expressive back gesture", "appsOpen", "Show all installed apps", "inApp = ()", "function appBack", "function installedApps", "function addAppFor", "allInstalledApplications", "popViewControllerAnimated:", "dismissViewControllerAnimated:completion:"]) {
   assert(pkg.script.includes(token), 'script has ' + token);
 }
 assert(!pkg.script.includes('touchesMoved:withEvent:') && !pkg.script.includes('hitTest:withEvent:'), 'the gesture no longer depends on a hitTest hook');
