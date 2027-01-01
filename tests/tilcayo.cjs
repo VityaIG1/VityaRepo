@@ -33,17 +33,18 @@ function native(fields = {}) {
 function testCat(mode, compositor = false, effects = false) {
   const prefs={mode,speed:240,gait:10,shade:true,radius:115,moods:effects,dock:effects};
   const win=native(), points=[], drawn=[], appModel=native({isApplicationIcon:()=>true});
-  let front=false, locked=false, curveAt=0, liveCurve=null, showDock=true, hiddenPage=false, iconPool;
+  let front=false, locked=false, curveAt=0, liveCurve=null, showDock=true, hiddenPage=false, iconPool, folderPool=[];
+  let iconScans=0, followerWrites=0;
   const curves=[], removed=[], physics={}, transforms=[], copies=[];
   function curveFor(key) { return { key, setValues_(p){this.p=Array.from(p, v=>Array.from(v));}, setCalculationMode_(v){this.format=v;}, setDuration_(v){this.duration=v;}, setRemovedOnCompletion_(v){this.removes=v;}, setFillMode_(v){this.fill=v;} }; }
   const cLayer=native({addAnimation_forKey_:(curve,key)=>{assert.equal(key,'Tilcayo.position'); liveCurve=curve; curveAt=j.clock(); curves.push(curve);}, removeAnimationForKey_:key=>{removed.push(key);liveCurve=null;}, presentationLayer:()=>({position:()=>{ const t=Math.min(7, (j.clock()-curveAt)/60), a=Math.floor(t), b=Math.min(a+1, 7); return liveCurve ? liveCurve.p[a].map((v,d)=>v+(liveCurve.p[b][d]-v)*(t-a)) : points.at(-1); }})});
   function v(name) {
     let children=[], parent=null, size=[0,0,0,0], hidden=false, alpha=1, tag=0, center=[];
-    const obj=native({ name, setFrame_:r=>{size=r;}, setBounds_:r=>{size=r;}, bounds:()=>size, window:()=>win, superview:()=>parent,
+    const obj=native({ name, setFrame_:r=>{size=r;center=[r[0]+r[2]/2,r[1]+r[3]/2];}, setBounds_:r=>{size=r;}, bounds:()=>size, window:()=>win, superview:()=>parent,
       addSubview_:o=>{children.push(o); o.parent_(obj);}, insertSubview_belowSubview_:(a,b)=>{children.splice(children.indexOf(b),0,a);a.parent_(obj);}, parent_:p=>{parent=p;}, removeFromSuperview:()=>{if(parent) parent.remove_(obj); parent=null;}, remove_:v=>{children=children.filter(o=>o!==v);},
       setHidden_:v=>{hidden=v;}, isHidden:()=>hidden, safeAreaInsets:()=>[20,0,24,0], setTag_:v=>{tag=v;}, tag:()=>tag, viewWithTag_:t=>children.find(o=>o.tag()===t),
       setUserInteractionEnabled_:v=>{assert.equal(v,false);}, setAccessibilityElementsHidden_:()=>{}, setAutoresizingMask_:()=>{}, setClipsToBounds_:()=>{}, setContentMode_:()=>{},
-      setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{center=[...p];if(name==='cat') points.push(center);}, center:()=>center.slice(), setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
+      setTransform_:t=>{if(name==='cat') transforms.push(Array.from(t));}, setImage_:v=>{drawn.push(v);}, setCenter_:p=>{center=[...p];if(name==='cat') points.push(center); else if(name==='copy'||name==='imageCopy') followerWrites++;}, center:()=>center.slice(), setAlpha_:v=>{alpha=v;}, alpha:()=>alpha, layer:()=>name==='cat' && compositor ? cLayer : ({setCornerRadius_:()=>{},setCornerCurve_:()=>{}}),
       snapshotViewAfterScreenUpdates_:()=>{assert(alpha>.01,'take snapshot before hiding original'); const copy=v('copy'); copies.push(copy); return copy;},
       convertRect_fromView_:(b,under)=>under.pos, children:()=>children });
     return obj;
@@ -62,19 +63,19 @@ function testCat(mode, compositor = false, effects = false) {
   const app=native({ windowSceneManager:()=>mgr, accessibilityFrontMostApplication:()=>front?native({bundleIdentifier:()=> 'test.app'}):null });
   const lock=native({isUILocked:()=>locked});
   const j=env(prefs, {UIApplication:{sharedApplication:()=>app}, SBLockScreenManager:native({sharedInstance:()=>lock}),
-    SBDockView:dockClass, UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})},
+    SBDockView:dockClass, UILabel:dockClass, UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})},
     UIImageView:{alloc:()=>({initWithImage_:art=>{
       if (art?.fixtureIcon) { const o=v('imageCopy'); copies.push(o); return o; }
       return v(root.children().length ? 'image' : 'cat');
     }})},
     CAKeyframeAnimation: compositor ? native({animationWithKeyPath_:curveFor}) : null, NSValue: compositor ? native({valueWithCGPoint_:p=>p}) : null,
-    NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>k==='SBIconView'?(effects?[...iconPool,widget]:[near.icon,far.icon,widget]):k==='SBDockView'&&showDock?[dock]:[]});
+    NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>{if(k==='SBIconView'){iconScans++;return effects?[...iconPool,widget]:[near.icon,far.icon,widget];} if(k==='SBFolderIconView')return folderPool; return k==='SBDockView'&&showDock?[dock]:[]; }});
   const apis = `Object.assign(test, {
     planPath, intersects, state:()=>state, xy:()=>[x,y],
     moveTo:(a,b,c,d)=>{x=a;y=b;dx=c;dy=d;}, corner:()=>jumpAt,
     dock:()=>dockPosition(Date.now()), rescan:()=>{dockAt=-Infinity;iconScanned=null;shadeAt=-Infinity;},
     sleeping:sleepBlend, sleepView:()=>bedView, zView:()=>zView,
-    perches:()=>perches, hops:()=>hops, air:()=>air });`;
+    perches:()=>perches, hops:()=>hops, air:()=>air, snakeGap:()=>snakeGap });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
     const wait = (name,timeout=18) => {
@@ -181,8 +182,44 @@ function testCat(mode, compositor = false, effects = false) {
     prefs.followIcons=false; j.change(); j.advance(.25);
     assert.equal(alt.under.alpha(),1,'image-view fallback also restores the original');
     assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'turning follow off restores original grid');
+    const labeled=mkIcon(25,260), folder=mkIcon(105,260), dockFolder=mkIcon(280,265);
+    const label=v('appName'), folderLabel=v('folderName'), dockLabel=v('dockFolderName');
+    label.setAlpha_(.7);
+    labeled.icon._labelView=()=>label;
+    folder.icon.icon=()=>native({isFolderIcon:()=>true});
+    delete folder.icon._iconImageView;
+    folder.icon.folderIconImageView=()=>folder.under;
+    folder.icon.subviews=()=>[folder.under,folderLabel];
+    folderLabel.isKindOfClass_=t=>t===dockClass;
+    dockFolder.icon.icon=()=>native({isFolderIcon:()=>true});
+    dockFolder.icon.superview=()=>dock; dockFolder.icon.labelView=()=>dockLabel;
+    iconPool=[labeled.icon,folder.icon,dockFolder.icon];
+    folderPool=[folder.icon,dockFolder.icon]; // Subtype enumeration must not duplicate icons.
+    prefs.followIcons=true; prefs.speed=695; prefs.mode='Patrol';
+    j.change(); j.advance(.22);
+    const small=copies.filter(c=>c.superview());
+    assert.equal(small.length,2,'an app and a folder follow; Dock folder is excluded');
+    assert(small.every(c=>c.bounds()[2]===40.5 && c.bounds()[3]===40.5),'75% size');
+    assert.equal(physics.snakeGap(),43.5,'three-point nominal gap');
+    assert.equal(label.alpha(),0); assert.equal(folderLabel.alpha(),0); assert.equal(dockLabel.alpha(),1);
+    const writes=followerWrites, scans=iconScans;
+    j.advance(1.5);
+    assert(followerWrites-writes>8 && followerWrites-writes<=76,'throttled bridge writes');
+    assert(iconScans-scans<=2,'no repeated full scans in the motion loop');
+    assert.equal(copies.filter(c=>c.superview()).length,2);
+    prefs.speed=700; j.change();
+    assert(copies.every(c=>!c.superview()),'at 700 stop following immediately');
+    assert.equal(label.alpha(),.7); assert.equal(folderLabel.alpha(),1);
+    assert.equal(labeled.under.alpha(),1); assert.equal(folder.under.alpha(),1);
+    const catBefore=Array.from(physics.xy());
+    prefs.speed=800; j.change(); j.advance(.2);
+    assert(copies.every(c=>!c.superview()),'at 800 do not attach followers');
+    assert.notDeepEqual(Array.from(physics.xy()),catBefore,'the speed limit only applies to followers');
+    prefs.speed=240; j.change(); j.advance(.22);
+    assert.equal(copies.filter(c=>c.superview()).length,2,'slow down to resume without reinjecting');
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
-    j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
+    j.toggle(false);
+    assert.equal(label.alpha(),.7); assert.equal(folderLabel.alpha(),1); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
     return;
   }
   j.advance(.45); assert(points.length); assert(j.lines.some(l=>l.includes('overlay ready')));
@@ -225,4 +262,4 @@ assert(!packages[0].prefs.some(p=>p.key==='paws'));
 assert(!packages[0].script.includes('paw-'));
 for (const compositor of [false,true]) testCat('Patrol', compositor, true);
 assert.equal(packages[0].prefs.find(p=>p.key==='followIcons').default,false);
-console.log('Tilcayo 1.0: package integrity, movement, Dock parkour and sleep, icon snake, Dock exclusion and restoration OK');
+console.log('Tilcayo 1.0: package integrity, movement, Dock parkour and sleep, icon snake, folders, label restoration, spacing, throttling and speed guard OK');

@@ -74,7 +74,7 @@
     },
     {
       "key": "followIcons",
-      "title": "App icons follow Tilcayo (Dock mode off)",
+      "title": "Icons and folders follow Tilcayo (Dock off, speed below 700)",
       "kind": "switch",
       "default": false
     },
