@@ -65,7 +65,7 @@ def app_resolution():
         d.rounded_rectangle([px(CARD[0]), px(CARD[1]), px(CARD[2]), px(CARD[3])], radius=px(RADIUS),
                             outline=PALE + (235,), width=px(STROKE))
         d.rounded_rectangle([px(368), px(368), px(656), px(656)], radius=px(84), fill=BLUE + (255,))
-        arrow(d, (404, 612), (612, 404), 46, 78, 58, PALE + (255,))    # the size, inside the app's own square
+        arrow(d, (400, 616), (616, 400), 34, 62, 44, PALE + (255,))    # the size, inside the app's own square
     img = canvas()
     img.alpha_composite(centred(draw, img))
     return img
