@@ -186,46 +186,82 @@
     p.applyTransform_(transformFor(cx, cy, dir, D));
     return p;
   }
+  // The drop is drawn with plain UIKit views: a capsule body that stretches from the edge and an arrow image.
+  // Core Graphics paths and colours are not kept from a script (SpringBoard frees them), so none are used here.
   function makeLayers(host) {
-    const Shape = klass('CAShapeLayer'); if (!Shape) { note(new Error('CAShapeLayer is not available')); return null; }
+    const V = klass('UIView'); if (!V) { note(new Error('UIView is not available')); return null; }
+    const parent = host || win; if (!parent) { note(new Error('the drop window has no view')); return null; }
     const L = {};
     for (const key of ['ring', 'drop', 'arrow']) {
-      const l = Shape.layer();
-      l.setFrame_([0, 0, viewW, viewH]);
-      l.setHidden_(true); l.setOpacity_(0);
-      L[key] = l;
+      const v = V.alloc().initWithFrame_([0, 0, 1, 1]);
+      v.setHidden_(true); v.setAlpha_(0);
+      if (has(v, 'setUserInteractionEnabled:')) v.setUserInteractionEnabled_(false);
+      parent.addSubview_(v);
+      L[key] = v;
     }
-    const parent = read(host, 'layer') || read(win, 'layer');
-    if (!parent) { note(new Error('the drop window has no layer')); return null; }
-    parent.addSublayer_(L.ring); parent.addSublayer_(L.drop); parent.addSublayer_(L.arrow);
+    let glyph = null;
+    try {
+      const Img = klass('UIImage');
+      if (Img && has(Img, 'systemImageNamed:')) glyph = Img.systemImageNamed_('chevron.left');
+    } catch (_) {}
+    if (glyph) {
+      const iv = klass('UIImageView').alloc().initWithImage_(glyph);
+      if (iv) {
+        iv.setHidden_(true); iv.setAlpha_(0);
+        if (has(iv, 'setContentMode:')) iv.setContentMode_(1);
+        if (has(iv, 'setUserInteractionEnabled:')) iv.setUserInteractionEnabled_(false);
+        parent.addSubview_(iv);
+        L.arrow.removeFromSuperview();
+        L.arrow = iv;
+      }
+    } else {
+      const lab = klass('UILabel').alloc().initWithFrame_([0, 0, 1, 1]);
+      if (lab) {
+        lab.setText_('←');
+        lab.setTextAlignment_(1);
+        lab.setHidden_(true); lab.setAlpha_(0);
+        if (has(lab, 'setUserInteractionEnabled:')) lab.setUserInteractionEnabled_(false);
+        parent.addSubview_(lab);
+        L.arrow.removeFromSuperview();
+        L.arrow = lab;
+      }
+    }
+    L.drop.layer().setCornerRadius_(1);
+    L.ring.layer().setCornerRadius_(1);
     return L;
   }
   function paint(m) {
     const L = m.layers; if (!L) return;
-    const pal = palette(), CAT = klass('CATransaction');
-    if (CAT) { CAT.begin(); CAT.setDisableActions_(true); }
-    try {
-      const shape = dropPath(m.cx, m.cy, m.r, m.D, m.dir), arrow = arrowPath(m.cx, m.cy, m.r, m.D, m.dir, m.half, m.wing);
-      if (!shape || !arrow) return;
-      const dp = shape.CGPath(), ap = arrow.CGPath(), idle = !(m.alpha > 0.01);
-      L.drop.setHidden_(idle); L.arrow.setHidden_(idle); L.ring.setHidden_(idle || !(m.ring > 0.01));
-      if (!idle) {
-        L.drop.setFillColor_(cg(pal.dropFill, pal.dropFill[3])); L.drop.setStrokeColor_(null);
-        L.drop.setShadowColor_(cg([0, 0, 0], 1)); L.drop.setShadowOpacity_(pal.dropShadow);
-        L.drop.setShadowRadius_(m.r * 0.65); L.drop.setShadowOffset_([0, m.r * 0.16]); L.drop.setShadowPath_(dp);
-        L.drop.setPath_(dp);
-        L.arrow.setPath_(ap); L.arrow.setFillColor_(null); L.arrow.setStrokeColor_(cg(pal.dropArrow, 1));
-        L.arrow.setLineWidth_(m.lw); L.arrow.setLineCap_('round'); L.arrow.setLineJoin_('round');
-        L.ring.setPath_(dp); L.ring.setFillColor_(null); L.ring.setStrokeColor_(cg(pal.accent, 1));
-        L.ring.setLineWidth_(Math.max(2, m.r * 0.1));
-      }
-      L.drop.setOpacity_(idle ? 0 : m.alpha); L.arrow.setOpacity_(idle ? 0 : m.alpha);
-      L.ring.setOpacity_(idle ? 0 : m.alpha * clamp(m.ring, 0, 1));
-    } finally { if (CAT) CAT.commit(); }
+    const pal = palette(), idle = !(m.alpha > 0.01);
+    const edge = Number.isFinite(m.edge) ? m.edge : 0;
+    const r = Math.max(2, m.r), d = Math.round(r * 2), reach = Math.max(0, Math.abs(m.cx - edge));
+    const left = m.dir > 0 ? edge : m.cx - r;
+    const width = Math.max(d * 0.6, reach + r), top = m.cy - r;
+    if (idle) {
+      for (const key of ['ring', 'drop', 'arrow']) { L[key].setHidden_(true); L[key].setAlpha_(0); }
+      return;
+    }
+    L.drop.setHidden_(false); L.drop.setAlpha_(m.alpha);
+    L.drop.setBackgroundColor_(rgba(pal.dropFill, pal.dropFill[3]));
+    L.drop.setFrame_([left, top, width, d]);
+    L.drop.layer().setCornerRadius_(r);
+    const ringOn = m.ring > 0.02, pad = Math.max(2, r * 0.12);
+    L.ring.setHidden_(!ringOn); L.ring.setAlpha_(ringOn ? m.alpha * clamp(m.ring, 0, 1) : 0);
+    if (ringOn) {
+      L.ring.setBackgroundColor_(rgba(pal.accent, 1));
+      L.ring.setFrame_([left - pad, top - pad, width + pad * 2, d + pad * 2]);
+      L.ring.layer().setCornerRadius_(r + pad);
+    }
+    const a = Math.round(r * 1.24);
+    L.arrow.setHidden_(false); L.arrow.setAlpha_(m.alpha);
+    L.arrow.setFrame_([m.cx - a / 2, m.cy - a / 2, a, a]);
+    if (has(L.arrow, 'setTintColor:')) L.arrow.setTintColor_(rgba(pal.dropArrow, 1));
+    else if (has(L.arrow, 'setTextColor:')) L.arrow.setTextColor_(rgba(pal.dropArrow, 1));
+    if (has(L.arrow, 'setTransform:')) L.arrow.setTransform_(m.dir > 0 ? [1, 0, 0, 1, 0, 0] : [-1, 0, 0, -1, 0, 0]);
   }
   function hideLayers() {
     if (!layers) return;
-    for (const key of ['ring', 'drop', 'arrow']) safe(() => { layers[key].setHidden_(true); layers[key].setOpacity_(0); });
+    for (const key of ['ring', 'drop', 'arrow']) safe(() => { layers[key].setHidden_(true); layers[key].setAlpha_(0); });
   }
 
   // ---------- animation driver ----------
@@ -468,7 +504,7 @@
       win.setBackgroundColor_(clear);
       if (has(win, 'setOpaque:')) win.setOpaque_(false);
       if (has(win, 'setUserInteractionEnabled:')) win.setUserInteractionEnabled_(false);
-      win.setWindowLevel_(100000000);
+      win.setWindowLevel_(1999);
       const page = klass('UIViewController').alloc().init();
       if (page) {
         const pv = page.view();
@@ -497,10 +533,13 @@
     if (!actions) return false;
     if (!strips) {
       const make = () => {
-        const C = klass('UIWindow');
+        const C = klass('SBFTouchPassThroughWindow') || klass('UIWindow');
         if (!C) return null;
         let w = null;
-        try { w = C.alloc().initWithWindowScene_(scene); } catch (_) {}
+        try {
+          if (has(C, 'initWithWindowScene:role:debugName:')) w = C.alloc().initWithWindowScene_role_debugName_(scene, null, 'Backdrop');
+        } catch (_) {}
+        if (!w) { try { w = C.alloc().initWithWindowScene_(scene); } catch (_) {} }
         if (!w) {
           w = C.alloc().initWithFrame_([0, 0, 1, 1]);
           if (w && scene && has(w, 'setWindowScene:')) w.setWindowScene_(scene);
@@ -799,13 +838,8 @@
     canvas.setBackgroundColor_(rgba(pal.surface2, 1)); round(canvas, 24); canvas.setClipsToBounds_(true);
     c3.addSubview_(canvas);
     text(c3, 'Swipe inward from a screen edge to go Back', [22, 160, cw - 44, 22], 13, 0, pal.onVar);
-    const Shape = klass('CAShapeLayer');
-    if (Shape) {
-      const L = {};
-      for (const key of ['ring', 'drop', 'arrow']) {
-        const l = Shape.layer(); l.setFrame_([0, 0, cf[2], cf[3]]); l.setHidden_(true); L[key] = l;
-        const cl = read(canvas, 'layer'); if (cl) cl.addSublayer_(l);
-      }
+    const L = makeLayers(canvas);
+    if (L) {
       preview = { layers: L, w: cf[2], h: cf[3], t0: now() };
       startDriver();
     }
