@@ -76,6 +76,12 @@
       "default": true
     },
     {
+      "key": "drag",
+      "title": "Pick up and drag the cat",
+      "kind": "switch",
+      "default": true
+    },
+    {
       "key": "corner",
       "title": "DVD · hop on a corner hit",
       "kind": "switch",

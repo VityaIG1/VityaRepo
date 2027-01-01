@@ -25,6 +25,8 @@ A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**
 | **Icon parade** | App and folder icons follow the cat in a line. The Dock stays put, and the Home Screen layout is unchanged. |
 | **Solo roaming** | Choose **Patrol** for back-and-forth runs, **DVD** for edge bounces, **Wander** for spontaneous turns, or **Aisles** to weave between icons and widgets. |
 
+Drag the cat to pick it up. It leans as you move it and settles on release. With **Dock show** enabled, it jumps back to the Dock. Toggle **Pick up and drag the cat** to disable dragging.
+
 **Icon parade requires Dock show to be off and travel speed to be below 700 pt/s.** You can tune travel speed (20–800 pt/s), stride animation (2–24 frames/s), cat size (30–350%), and the reach of shadows around nearby icon corners.
 
 ## Updating and troubleshooting

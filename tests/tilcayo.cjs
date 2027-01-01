@@ -294,6 +294,34 @@ function testCat(mode, compositor = false, effects = false) {
       assert.equal(physics.state(),'walk','no idle or dash transition during following');
       assert(Math.hypot(physics.xy()[0]-before[0],physics.xy()[1]-before[1])>1,'no halt in roaming');
     }
+    {
+    prefs.dock=false; prefs.followIcons=false; prefs.tap=false; prefs.mode='Patrol'; j.change(); j.advance(.1);
+    const view=root.children()[0].children()[0];
+    const shown=()=>Array.from(compositor ? cLayer.presentationLayer().position() : view.center());
+    const start=shown();
+    let fingerPos=start.slice(), eventPhase=0, touchCount=1, forwarded=0;
+    const dragEvent={type:()=>0,allTouches:()=>({count:()=>touchCount,anyObject:()=>({phase:()=>eventPhase,locationInView_:()=>fingerPos})})};
+    const touchAt=(phase,p)=>{eventPhase=phase;fingerPos=p;j.calls['sendEvent:'](win,()=>{forwarded++;},dragEvent);};
+    const side=start[0]>220?-1:1;
+    touchAt(0,start); j.advance(.02); touchAt(1,[start[0]+side*40,start[1]-25]); j.advance(.04);
+    assert.equal(physics.state(),'grab','drag works with tap reactions off');
+    assert(Math.abs(physics.xy()[0]-start[0])>30,'cat follows finger');
+    const angle=t=>t[1]*Math.sign(t[0]);
+    assert.equal(Math.sign(angle(transforms.at(-1))),side,'leans with the finger');
+    touchAt(1,[start[0]+side*17,start[1]-42]); j.advance(.045);
+    assert.equal(Math.sign(angle(transforms.at(-1))),-side,'leans the other way on reversal');
+    touchAt(3,fingerPos); assert.equal(physics.state(),'walk'); assert.equal(forwarded,4,'keeps UIKit event delivery intact');
+    j.advance(.35); touchAt(0,shown());
+    j.advance(.025); touchAt(1,[fingerPos[0],fingerPos[1]+25]); assert.equal(physics.state(),'grab');
+    touchCount=2; touchAt(1,fingerPos); assert.equal(physics.state(),'walk','second finger cancels safely'); touchCount=1;
+    prefs.drag=false; j.change(); j.advance(.03); touchAt(0,shown());
+    touchAt(1,[fingerPos[0],fingerPos[1]+40]); assert.equal(physics.state(),'walk','drag switch is independent'); touchAt(3,fingerPos);
+    showDock=true; prefs.dock=true; prefs.drag=true; j.change(); wait('dockIdle');
+    const dockY=physics.xy()[1]; touchAt(0,shown()); j.advance(.025);
+    touchAt(1,[fingerPos[0]+12,fingerPos[1]-105]); assert.equal(physics.state(),'grab');
+    touchAt(3,fingerPos); assert.equal(physics.state(),'jump','release returns to Dock in a jump');
+    wait('dockRest'); assert.equal(physics.xy()[1],dockY);
+    }
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false);
     assert.equal(label.alpha(),.7); assert.equal(folderLabel.alpha(),1); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);

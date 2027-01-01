@@ -31,10 +31,11 @@
   const preparingParkour = () => ['dockIdle','dockWalk','dockPlay','flip','dockReady'].includes(state);
   const dockMoving = () => state === 'dockWalk' || state === 'dockStroll';
   let lastPose = '', touch = null, bedView, zView, sleepBroken = false, sleepPaint = null, sleepAt = -Infinity;
+  let grabbed = null, dragTilt = 0, turnLean = 0, dropAt = -Infinity;
   const mix = (a, b, t) => a + (b-a)*t;
   const ease = t => { t = clamp(t, 0, 1); return t*t*(3-2*t); };
   const napping = () => state === 'doze' || state === 'sleep' || state === 'wake';
-  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'dockReady' || state === 'flip' || state === 'perch' || state === 'dockPlay' || state === 'stretch';
+  const still = () => napping() || state === 'dockIdle' || state === 'dockRest' || state === 'dockWait' || state === 'dockReady' || state === 'flip' || state === 'perch' || state === 'dockPlay' || state === 'stretch' || state === 'grab';
   const flag = (key, fallback = true) => {
     const value = textPref(key);
     return value ? !/^(false|0|no|off)$/i.test(value) : fallback;
@@ -53,7 +54,7 @@
     const mode = MODES.find(m => m.toLowerCase() === raw) || (/^[0-3]$/.test(raw) ? MODES[Number(raw)] : 'Patrol');
     const next = { mode, speed: option('speed', 80, 20, 800), gait: option('gait', 8, 2, 24),
       scale: option('scale', 100, 30, 350), shade: flag('shade'), radius: option('radius', 100, 45, 240),
-      moods: flag('moods'), dock: flag('dock'), followIcons: flag('followIcons', false), tap: flag('tap'), corner: flag('corner') };
+      moods: flag('moods'), dock: flag('dock'), followIcons: flag('followIcons', false), tap: flag('tap'), drag: flag('drag'), corner: flag('corner') };
     if (config && Object.keys(next).every(key => config[key] === next[key])) return false;
     if (!config || mode !== config.mode) {
       dx = x < ((points ? points[0] + points[1] : 0) / 2) ? 1 : -1;
@@ -70,9 +71,10 @@
     snakeBroken = false;
     if (!config || next.dock !== config.dock) {
       clearIcons(); dockAt = -Infinity; jumpAt = -Infinity;
-      resetDock(Date.now(), next.dock);
+      if (!grabbed) resetDock(Date.now(), next.dock);
     }
     config = next; sharedMotion = null;
+    if (grabbed && !next.drag) releaseGrab(Date.now(), true);
     if (drivesSnake(next) && (state === 'stretch' || state === 'dash')) stateTo('walk',Date.now(),0);
     pathAt = shadeAt = snakeAt = -Infinity;
     failures = 0; shadeBroken = false;
@@ -104,7 +106,7 @@
     pathAt = shadeAt = -Infinity;
     if (entries.length || scan || perches.length || snake.length || snakePending.length) clearIcons();
     if (bedView) hideSleep();
-    touch = null; dockAt = -Infinity;
+    touch = grabbed = null; dragTilt = turnLean = 0; dropAt = -Infinity; dockAt = -Infinity;
     if (config && config.dock) resetDock(Date.now(), true);
   }
   function home() {
@@ -326,6 +328,7 @@
     }
   }
   function mood(now) {
+    if (grabbed) return;
     if (config.dock) { dockMood(now); return; }
     // The followers require a continuously moving head. Keep idle tricks for solo mode.
     if (drivesSnake(config) && !snakeBroken) return;
@@ -463,7 +466,7 @@
   function move(dt, now, predict) {
     const [left, right, top, bottom] = points;
     if (state === 'jump' && air) {
-      const t = jumpTravel(now), u = t*t*(2-t);
+      const t = jumpTravel(now), u = ease(t);
       x = mix(air.from[0],air.to[0],u); y = mix(air.from[1],air.to[1],u); return;
     }
     if (dockMoving() && dock && dockLeg) { x = mix(dockLeg.from,dockLeg.to,ease(jumpPhase(now))); y = dock.y; return; }
@@ -940,8 +943,8 @@
         bedView = add('sleep'); zView = add('sleep-z');
       }
       const f = sleepBlend(now), base = Math.round(f*48)/48, cycle = (now%2050)/2050;
-      const zAlpha = Math.max(0,f-.28)/.72 * Math.sin(cycle*Math.PI)**1.2;
-      const breath = Math.sin(now/365)*.023*f;
+      const zAlpha = ease((f-.24)/.76) * Math.sin(cycle*Math.PI)**1.35;
+      const breath = (.5-.5*Math.cos(now/440))*.038*f;
       const side = clamp(size*.57,22,88), previous = sleepPaint, zz = zAlpha >= .015;
       if (!previous || previous.size !== size) {
         bedView.setBounds_([0,0,size*1.08,size*.73]); zView.setBounds_([0,0,side,side]);
@@ -952,14 +955,15 @@
       if (!previous || (previous.base===0) !== (base===0)) bedView.setHidden_(base===0);
       if (!previous || previous.zz !== zz) zView.setHidden_(!zz);
       if (zz) {
-        zView.setCenter_([clamp(x+size*.06+direction*size*.26, area[0]+side*.5, area[0]+area[2]-side*.5), Math.max(area[1]+side*.5,y-size*.47-cycle*size*.20)]);
+        const drift = Math.sin(cycle*Math.PI)*size*.11*direction;
+        zView.setCenter_([clamp(x+size*.06+direction*size*.26+drift, area[0]+side*.5, area[0]+area[2]-side*.5), Math.max(area[1]+side*.5,y-size*.47-ease(cycle)*size*.25)]);
         zView.setAlpha_(zAlpha);
       }
       sleepPaint = { x,y,size,base,zz };
     } catch (error) { sleepBroken = true; try { hideSleep(); } catch (_) {} log('Tilcayo: sleep art unavailable:', String(error)); }
   }
   function jumpPhase(now) { return clamp((now-stateAt)/Math.max(1,until-stateAt),0,1); }
-  function jumpTravel(now) { return clamp((jumpPhase(now)-.12)/.76,0,1); }
+  function jumpTravel(now) { return clamp((jumpPhase(now)-.15)/.70,0,1); }
   function center(now) {
     if (state === 'jump' && air) {
       const t = jumpTravel(now);
@@ -970,9 +974,9 @@
       const t = clamp((jumpPhase(now)-.13)/.74,0,1);
       return [x, Math.max(points[2],y-4*t*(1-t)*clamp(size*.70,32,91))];
     }
-    const bob = still() ? 0 : Math.abs(Math.sin(phase * Math.PI / 2)) * 2.5 * size / SIDE;
+    const bob = still() ? 0 : (.5-.5*Math.cos(phase*Math.PI)) * 2.8 * size / SIDE;
     const j = clamp((now - jumpAt) / 380, 0, 1);
-    const hop = Math.sin(j*Math.PI)*(j > 0 && j < 1 ? Math.min(21,size*.27) : 0);
+    const hop = 4*j*(1-j)*Math.min(21,size*.27);
     return [x, Math.max(points[2], y - bob - hop)];
   }
   function advance(dt, time, predict = false) {
@@ -982,13 +986,16 @@
   }
   function pose(now, direction) {
     let sx = 1, sy = 1, lift = 0, tilt = 0;
-    if (napping()) {
+    if (grabbed) {
+      const hang = ease((now-grabbed.start)/165);
+      sx -= .09*hang; sy += .17*hang;
+    } else if (napping()) {
       const q = sleepBlend(now);
       sx += .19*q; sy -= .38*q; lift += size*.16*q; tilt += .09*direction*q;
       if (state === 'wake') { const stretch = Math.sin(Math.PI*jumpPhase(now)); sx += .23*stretch; sy -= .09*stretch; }
     } else if (state === 'stretch') {
-      const q = Math.sin(Math.PI*jumpPhase(now));
-      sx += .18*q; sy -= .2*q; lift = size*.07*q;
+      const q = Math.sin(Math.PI*ease(jumpPhase(now)));
+      sx += .22*q; sy -= .23*q; lift = size*.095*q; tilt = -.12*direction*q;
     } else if (state === 'dockPlay') {
       const q = Math.sin(jumpPhase(now)*Math.PI);
       const wiggle = Math.sin(jumpPhase(now)*Math.PI*4);
@@ -1004,13 +1011,24 @@
       const p = jumpPhase(now), t = jumpTravel(now), flight = Math.sin(Math.PI*t);
       const crouch = Math.sin(Math.PI*clamp(p/.17,0,1));
       const impact = Math.sin(Math.PI*clamp((p-.83)/.15,0,1));
-      const squash = .34*crouch + .40*impact;
+      const squash = .27*crouch + .33*impact;
+      const recoil = .08*Math.sin(Math.PI*clamp((p-.91)/.09,0,1));
       const style = air ? air.style : 0;
-      sx += squash+flight*(style===1?-.13:.31);
-      sy -= squash; sy += flight*(style===1?.32:-.14);
-      tilt = direction*(style===2 ? .48 : .62)*flight*(t*2-1);
+      sx += squash-recoil+flight*(style===1?-.13:.31);
+      sy += recoil-squash+flight*(style===1?.32:-.14);
+      tilt = direction*(style===2 ? .44 : .54)*flight*(t*2-1);
       lift = size*(squash*.44-.035*flight);
+    } else if (!still()) {
+      const stride = Math.cos(phase*Math.PI);
+      sx += .045*stride; sy -= .055*stride;
+      tilt += turnLean + direction*.035*Math.sin(phase*Math.PI);
     }
+    const landing = (now-dropAt)/270;
+    if (landing>=0 && landing<1 && !grabbed && state !== 'jump') {
+      const rebound = Math.sin(landing*Math.PI*2)*(1-landing)**2;
+      sx += .31*rebound; sy -= .32*rebound; lift += size*.09*rebound;
+    }
+    tilt += dragTilt;
     const jump = (now-jumpAt)/380;
     if (state !== 'jump' && jump > 0 && jump < 1) { const power = Math.sin(jump*Math.PI); sx -= .11*power; sy += .15*power; }
     const key = [direction, Math.round(sx*100), Math.round(sy*100), Math.round(lift), Math.round(tilt*100)].join('/');
@@ -1022,7 +1040,7 @@
   }
   // Core Animation interpolates jump and walking positions on the display compositor.
   function drawPath(now) {
-    const saved = [x, y, dx, dy, phase, lane, turnAt, seed, routeI];
+    const saved = [x, y, dx, dy, phase, lane, turnAt, seed, routeI, patrolArc];
     const following = drivesSnake(config) && !snakeBroken;
     const positions = following ? motionFrames(now).map(frame=>frame.cat.slice()) : [center(now)];
     if (!following) try {
@@ -1031,7 +1049,7 @@
         advance(PATH_STEP, at, true);
         positions.push(center(at));
       }
-    } finally { [x, y, dx, dy, phase, lane, turnAt, seed, routeI] = saved; }
+    } finally { [x, y, dx, dy, phase, lane, turnAt, seed, routeI, patrolArc] = saved; }
     // Use the last composited position at handoff so a delayed timer cannot cause a jump.
     if (Number.isFinite(pathAt)) {
       try {
@@ -1063,6 +1081,10 @@
     const following = drivesSnake(config) && !snakeBroken;
     const dt = clamp((now - previous) / 1000, 0, following ? SNAKE_STEP*SNAKE_SAMPLES : PATH_STEP*PATH_SAMPLES);
     previous = now;
+    const leanDt = Math.max(0,Math.min(.12,dt));
+    const tiltGoal = grabbed && now-grabbed.at < 100 ? grabbed.tilt : 0;
+    dragTilt = mix(dragTilt,tiltGoal,1-Math.exp(-leanDt*(grabbed ? 21 : 13)));
+    const oldDx = dx;
     mood(now);
     const dockHidden = config.dock && state === 'dockWait';
     if (overlay.isHidden() !== dockHidden) overlay.setHidden_(dockHidden);
@@ -1074,12 +1096,14 @@
     refreshRoute(now);
     const n = Math.max(1, Math.ceil(dt / (following ? SNAKE_STEP/4 : PATH_STEP)));
     for (let i = 1; i <= n; i++) advance(dt / n, now - dt * 1000 * (1 - i / n));
-    const key = (still() || state === 'jump') ? WALK[0] : WALK[Math.floor(phase)], direction = Math.abs(dx) < 0.06 ? (face || 1) : dx < 0 ? -1 : 1;
+    if (!still() && state !== 'jump' && dx*oldDx<-.02) turnLean = -Math.sign(dx)*.27;
+    turnLean *= Math.exp(-leanDt*10);
+    const key = (still() || state === 'jump') ? WALK[0] : WALK[Math.floor(phase)], direction = grabbed ? grabbed.face : Math.abs(dx) < 0.06 ? (face || 1) : dx < 0 ? -1 : 1;
     if (key !== imageName) { cat.setImage_(image(key)); imageName = key; }
     pose(now,direction);
-    if (nativeMotion && (now - pathAt >= (following ? SNAKE_REFRESH : PATH_REFRESH) ||
+    if (!grabbed && nativeMotion && (now - pathAt >= (following ? SNAKE_REFRESH : PATH_REFRESH) ||
         following && now-snakeAt >= SNAKE_REFRESH && snake.some(e=>e.layer && e.joined!==null))) drawPath(now);
-    if (!nativeMotion) cat.setCenter_(center(now));
+    if (!nativeMotion || grabbed) cat.setCenter_(center(now));
     drawSleep(now,direction);
     if (following && (snake.length || snakePending.length)) snakeWork(() => moveSnake(now));
     if (((config.shade && !shadeBroken) || following || config.dock || config.mode === 'Aisles') && now - shadeAt >= 67) {
@@ -1136,6 +1160,8 @@
     const layout = !points || next.some((value, i) => value !== points[i]);
     points = next;
     if (layout || reattach) {
+      if (grabbed) releaseGrab(Date.now(),true);
+      touch = null;
       if (config.dock) resetDock(Date.now(),true);
       resetRoute(); patrolArc = null; dockAt = -Infinity;
     }
@@ -1191,29 +1217,82 @@
     stateTo(stretch ? 'stretch' : 'dash', now, stretch ? 420 : 1000);
     jumpAt = now;
   }
-  function lookAtTap(window, event) {
-    if (!enabled || !animation || !config.tap || !host || !same(window, host.window()) || !event || event.type() !== 0) return;
-    const all = event.allTouches();
-    if (!all || all.count() !== 1) { touch = null; return; }
+  function shownPosition(now) {
+    if (nativeMotion && Number.isFinite(pathAt)) {
+      try {
+        const shown = layer.presentationLayer(), pos = shown && shown.position();
+        if (Array.isArray(pos) && pos.length === 2 && pos.every(Number.isFinite)) return pos;
+      } catch (_) {}
+    }
+    return center(now);
+  }
+  function carry(p, now) {
+    const g = grabbed;
+    const vx = (p[0]-g.last[0])*1000/clamp(now-g.at,9,80);
+    g.tilt = clamp(vx*.00135,-.54,.54);
+    g.last = p.slice(); g.at = now;
+    x = clamp(p[0]+g.offset[0],points[0],points[1]);
+    y = clamp(p[1]+g.offset[1],points[2],points[3]);
+    cat.setCenter_([x,y]);
+  }
+  function releaseGrab(now, cancelled) {
+    const g = grabbed;
+    grabbed = null;
+    if (!g) return;
+    touch = null; dropAt = cancelled ? -Infinity : now;
+    if (cancelled) dragTilt = 0;
+    patrolArc = null; sharedMotion = null; pathAt = -Infinity; previous = now;
+    if (config.dock && dockPosition(now)) {
+      const landing = [clamp(x,dock.left,dock.right),dock.y];
+      if (gap([x,y],landing)<8) dockSit(now,true);
+      else { dockHome = landing; hops = [landing]; startHop(now); }
+    } else if (config.dock) resetDock(now,true);
+    else {
+      dx = Math.abs(g.tilt)>.035 ? Math.sign(g.tilt) : g.face;
+      stateTo('walk',now,0); nextMood = now+3800;
+    }
+  }
+  function lookAtTouch(window, event) {
+    if (!enabled || !animation || !host || !same(window,host.window()) || !event || event.type() !== 0) return;
+    if ((!config.tap && !config.drag) || overlay.isHidden()) return;
+    const now = Date.now(), all = event.allTouches();
+    if (!all || all.count() !== 1) { releaseGrab(now,true); touch = null; return; }
     const finger = all.anyObject(), eventPhase = finger.phase();
-    if (eventPhase === 4) { touch = null; return; }
+    if (eventPhase === 4) { releaseGrab(now,true); touch = null; return; }
     if (eventPhase !== 0 && eventPhase !== 1 && eventPhase !== 3) return;
-    const now = Date.now(), p = finger.locationInView_(overlay);
-    if (!Array.isArray(p) || p.length !== 2) { touch = null; return; }
+    const p = finger.locationInView_(overlay);
+    if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)) return;
     if (eventPhase === 0) {
-      let position = center(now);
-      if (nativeMotion) { const shown = layer.presentationLayer(), c = shown && shown.position(); if (Array.isArray(c)) position = c; }
-      const hit = Math.hypot((p[0]-position[0])/(size*.46), (p[1]-position[1]-size*.08)/(size*.45)) <= 1;
-      touch = hit ? [p[0],p[1],now] : null;
-    } else if (touch && (Math.hypot(p[0]-touch[0],p[1]-touch[1]) > 10 || now-touch[2] > 400)) touch = null;
-    else if (eventPhase === 3 && touch) { touch = null; react(now); }
+      if (grabbed) releaseGrab(now,true);
+      const pos = shownPosition(now), asleep = napping();
+      const hit = Math.hypot((p[0]-pos[0])/(size*(asleep?.53:.46)),(p[1]-pos[1]-size*.08)/(size*.45)) <= 1;
+      touch = hit ? {p:p.slice(), at:now, moved:false} : null;
+    } else if (eventPhase === 1 && touch) {
+      if (gap(p,touch.p)>7) touch.moved = true;
+      if (!grabbed && touch.moved && config.drag) {
+        const pos = shownPosition(now);
+        grabbed = {offset:[pos[0]-touch.p[0],pos[1]-touch.p[1]],face:face||1,start:now,last:touch.p,at:touch.at,tilt:0};
+        if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
+        x = pos[0]; y = pos[1]; air = anchor = dockLeg = null; hops = [];
+        jumpAt = -Infinity; sharedMotion = null;
+        if (sleepPaint) hideSleep();
+        stateTo('grab',now,0);
+      }
+      if (grabbed) carry(p,now);
+    } else if (eventPhase === 3) {
+      if (grabbed) {
+        if (gap(p,grabbed.last)>.1) carry(p,now);
+        releaseGrab(now,false);
+      } else if (config.tap && touch && !touch.moved && gap(p,touch.p)<=7 && now-touch.at<=400) react(now);
+      touch = null;
+    }
   }
   try {
     hook('UIWindow', 'sendEvent:', (window, orig, event) => {
-      try { lookAtTap(window,event); } catch (_) { touch = null; }
+      try { lookAtTouch(window,event); } catch (_) { try { releaseGrab(Date.now(),true); } catch (_) {} touch = null; }
       return orig();
     });
-  } catch (error) { log('Tilcayo: tap unavailable:', String(error)); }
+  } catch (error) { log('Tilcayo: touch unavailable:', String(error)); }
   function monitor() { if (!probeTimer) probeTimer = every(0.45, () => guarded(probe)); }
   onPrefs(() => guarded(() => { failures = 0; if (enabled) enterHome(); }));
   onSwitch(value => guarded(() => {
