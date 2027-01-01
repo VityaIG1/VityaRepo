@@ -392,10 +392,17 @@
     config = settings();
     if (!switched || !config.enabled) { hideAll(); return; }
     if (panel) { hideWin(); return; }
+    const app = klass('UIApplication').sharedApplication();
+    const scene = read(read(app, 'windowSceneManager'), 'embeddedDisplayWindowScene');
+    if (!scene) { hideWin(); return; }
+    const screen = read(scene, 'screen'), sb = screen ? read(screen, 'bounds') : null;
+    if (Array.isArray(sb) && sb.length >= 4) { viewW = Number(sb[2]) || viewW; viewH = Number(sb[3]) || viewH; }
+    if (!ensureStrips(scene)) return;
+    strips.left.setHidden_(config.side === 'Right');
+    strips.right.setHidden_(config.side === 'Left');
     const h = home();
-    if (!h) { hideWin(); return; }
+    if (!h) { if (win && !win.isHidden()) win.setHidden_(true); return; }
     if (!ensureWin(h)) return;
-    if (!ensureStrips(h)) return;
     if (win.isHidden()) win.setHidden_(false);
     if (!ready) { ready = true; log('Backdrop 1.0: ready'); }
   }
@@ -421,16 +428,22 @@
     return true;
   }
   // Two narrow windows along the screen edges hold the pan recognisers: a strip takes every touch that starts on it.
-  function ensureStrips(h) {
+  function ensureStrips(scene) {
     if (!actions) return false;
     if (!strips) {
       const make = () => {
-        const w = klass('UIWindow').alloc().initWithFrame_([0, 0, 1, 1]);
+        const C = klass('UIWindow');
+        if (!C) return null;
+        let w = null;
+        try { w = C.alloc().initWithWindowScene_(scene); } catch (_) {}
+        if (!w) {
+          w = C.alloc().initWithFrame_([0, 0, 1, 1]);
+          if (w && scene && has(w, 'setWindowScene:')) w.setWindowScene_(scene);
+        }
         if (!w) return null;
         w.setBackgroundColor_(klass('UIColor').clearColor());
         if (has(w, 'setOpaque:')) w.setOpaque_(false);
-        if (h.scene && has(w, 'setWindowScene:')) w.setWindowScene_(h.scene);
-        w.setWindowLevel_(1099);
+        w.setWindowLevel_(1100);
         const Pan = klass('UIPanGestureRecognizer'), pan = Pan ? Pan.alloc().initWithTarget_action_(actions, 'vigBackdropPan:') : null;
         if (pan) {
           if (has(pan, 'setMaximumNumberOfTouches:')) pan.setMaximumNumberOfTouches_(1);
@@ -447,8 +460,6 @@
     const w = stripWidth(), top = stripTop(), hgt = Math.max(80, viewH - top - stripBottom());
     strips.left.setFrame_([0, top, w, hgt]);
     strips.right.setFrame_([viewW - w, top, w, hgt]);
-    strips.left.setHidden_(config.side === 'Right');
-    strips.right.setHidden_(config.side === 'Left');
     return true;
   }
   function hideWin() {

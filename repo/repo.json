@@ -10,7 +10,7 @@
    "description": "Material edge-swipe back gesture: a glass teardrop with an arrow follows your finger from the screen edge, closes folders, leaves the App Switcher and turns Home Screen pages back.",
    "section": "Gestures",
    "file": "packages/com.vityaig1.backdrop-1.0.json",
-   "sha256": "abdffb3c7950b23a3c37bf11b3dbe14b68463909bddc7a6709fc2ab1b8cc0e17",
+   "sha256": "a4939f37531e24d9474ac1f26a9d32b4628a291f9ca2d0b2213544de824223f0",
    "icon": "icons/com.vityaig1.backdrop.png"
   },
   {
