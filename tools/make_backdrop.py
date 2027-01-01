@@ -77,7 +77,7 @@ def icon():
     layer = layer.crop(layer.getbbox())
     ratio = N * 0.86 / layer.height
     picture = layer.resize((round(layer.width * ratio), round(layer.height * ratio)), Image.Resampling.LANCZOS)
-    offset = (round(N * 0.07), round(N * 0.99 - picture.height))
+    offset = (round(-N * 0.05), round(N * 1.06 - picture.height))
     shadow = Image.new('RGBA', (N, N))
     alpha = Image.new('L', (N, N))
     alpha.paste(picture.getchannel('A'), (offset[0] + round(N * 0.035), offset[1] + round(N * 0.045)))
