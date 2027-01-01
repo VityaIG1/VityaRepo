@@ -1,4 +1,4 @@
-// Tilcayo 2.0 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
+// Tilcayo 2.1 — a touch-transparent Home Screen overlay. It never changes scenes or icon frames.
 //
 // How it works:
 //  * Every cat is the same kind of object: a state, a timer and (optionally) one movement.
@@ -34,6 +34,7 @@
   let dock = null, dockAt = -Infinity, dockSeen = -Infinity, pageMoving = false, pageAt = -Infinity;
   let scan = null, scanAt = -Infinity, shades = [], landings = [], ledges = [], walls = [], shadeAt = -Infinity, shadeBroken = false;
   let touch = null, menu = null;
+  let dockApps = [], dockCount = 0, eat = null, nextEat = 0;
   const images = Object.create(null);
 
   // Virtual clock: frozen while we are off screen.
@@ -70,6 +71,7 @@
     if (old.shade !== next.shade) { clearShades(); shadeBroken = false; }
     if (old.drag && !next.drag) for (const c of cats) if (c.state === 'grab') drop(c, false);
     if (old.mode !== next.mode || old.speed !== next.speed || old.dock !== next.dock) {
+      endEat(false); dockApps = []; nextEat = 0;
       for (const c of cats) if (c.state !== 'grab') {
         halt(c);
         if (old.dock !== next.dock) c.seat = null;
@@ -122,6 +124,7 @@
     return c;
   }
   function removeCat(c) {
+    if (eat && eat.cat === c) endEat(false);
     if (touch && touch.cat === c) touch = null;
     c.view.removeFromSuperview();
     if (c.bed) { c.bed.removeFromSuperview(); c.zzz.removeFromSuperview(); }
@@ -337,11 +340,110 @@
     else hop(c, dockPoint(c, between(dock.left, dock.right)), 'rest');
   }
 
+  // ---------- Dock snack ----------
+  const EAT_MS = 3600, EAT_BITES = 8;
+  function loneDockApp(exclude) {
+    if (!config.dock || pageMoving || !dock || eat) return null;
+    if (cats.some(o => o !== exclude && (o.state === 'eat' || o.state === 'eatGo'))) return null;
+    if (dockApps.length !== 1 || dockCount !== 1) return null;
+    const e = dockApps[0];
+    if (!e || !e.art || !rect(e.r) || !visible(e.art)) return null;
+    if (has(e.art, 'isHidden') && e.art.isHidden()) return null;
+    if (!same(read(e.art, 'window'), host.window())) return null;
+    const found = inOverlay(e.art);
+    if (!found) return null;
+    e.r = found.r;
+    return e;
+  }
+  function startEat(c, e) {
+    if (!e) return false;
+    const target = clamp(e.r[0] + e.r[2] / 2, dock.left, dock.right);
+    const d = Math.abs(target - c.x);
+    c.seat = null; c.hops = [];
+    travel(c, 'eatGo', [[c.x, dock.y], [target, dock.y]], d < 3 ? 60 : clamp(240 + d / (120 + config.speed * 0.3) * 1000, 300, 1500));
+    return true;
+  }
+  function tryEat(c) {
+    const T = now();
+    if (!nextEat) nextEat = T + between(9000, 16000);
+    if (T < nextEat) return false;
+    const e = loneDockApp(c);
+    if (!e) return false;
+    if (random() < 0.3) { nextEat = T + between(4000, 8000); return false; }
+    return startEat(c, e);
+  }
+  function beginEat(c) {
+    const e = loneDockApp(c), T = now();
+    if (!e) { set(c, 'rest', 240); return; }
+    let copy = null;
+    try {
+      const img = read(e.art, 'image');
+      if (!img) throw new Error('icon image unavailable');
+      const r = e.r;
+      copy = cls('UIView').alloc().initWithFrame_(r);
+      copy.setClipsToBounds_(true);
+      copy.setUserInteractionEnabled_(false);
+      copy.setAccessibilityElementsHidden_(true);
+      const inner = cls('UIImageView').alloc().initWithImage_(img);
+      inner.setFrame_([0, 0, r[2], r[3]]);
+      inner.setUserInteractionEnabled_(false);
+      inner.setAccessibilityElementsHidden_(true);
+      copy.addSubview_(inner);
+      overlay.addSubview_(copy);
+      e.art.setHidden_(true);
+      eat = { cat: c, art: e.art, copy, inner, rect: r, step: -1 };
+      c.x = clamp(r[0] + r[2] / 2, dock.left, dock.right); c.y = dock.y;
+      c.view.setCenter_([c.x, c.y]);
+      set(c, 'eat', EAT_MS);
+    } catch (error) {
+      if (copy) { try { copy.removeFromSuperview(); } catch (_) {} }
+      log('Tilcayo: Dock snack unavailable:', String(error));
+      nextEat = T + between(14000, 22000);
+      set(c, 'rest', 260);
+    }
+  }
+  function updateEat(T) {
+    if (!eat || !eat.copy) return;
+    const c = eat.cat, p = clamp((T - c.t0) / Math.max(1, c.until - c.t0), 0, 1);
+    const step = Math.floor(p * EAT_BITES);
+    if (step === eat.step) return;
+    eat.step = step;
+    const [l, t, w, h] = eat.rect, left = Math.max(0, 1 - step / EAT_BITES);
+    try {
+      eat.copy.setFrame_([l, t, w, Math.max(0.001, h * left)]);
+      if (eat.inner) eat.inner.setFrame_([0, 0, w, h]);
+    } catch (_) {}
+  }
+  function fadeBack(view) {
+    try {
+      view.setAlpha_(1);
+      const layer = view.layer();
+      if (!layer || !has(layer, 'addAnimation:forKey:')) return;
+      const a = cls('CABasicAnimation').animationWithKeyPath_('opacity');
+      a.setFromValue_(0); a.setToValue_(1); a.setDuration_(0.45);
+      layer.addAnimation_forKey_(a, 'Tilcayo.fade');
+    } catch (_) {}
+  }
+  function endEat(restore) {
+    if (!eat) return;
+    const e = eat; eat = null;
+    try { if (e.copy) e.copy.removeFromSuperview(); } catch (_) {}
+    try {
+      if (e.art) {
+        if (has(e.art, 'setHidden:')) e.art.setHidden_(false);
+        if (restore) fadeBack(e.art);
+      }
+    } catch (_) {}
+    if (restore) nextEat = now() + between(18000, 32000);
+  }
+
   // Called when a cat's current state runs out.
   function finish(c) {
     if (c.move) { [c.x, c.y] = along(c.move, c.move.t0 + c.move.ms); c.move = null; c.view.setCenter_([c.x, c.y]); }
     const state = c.state;
     if (state === 'grab' || state === 'seated') return;
+    if (state === 'eatGo') { beginEat(c); return; }
+    if (state === 'eat') { endEat(true); set(c, 'rest', between(600, 1400)); return; }
     if (state === 'doze') { set(c, 'sleep', between(4200, 9000)); return; }
     if (state === 'sleep') { set(c, 'wake', 880); return; }
     if (!config.dock) { roam(c); return; }
@@ -350,20 +452,20 @@
     if (state === 'hop') set(c, c.next === 'perch' ? 'perch' : 'rest', c.next === 'perch' ? between(110, 240) : 220);
     else if (state === 'perch') nextHop(c);
     else if (state === 'walk') set(c, c.next || 'play', c.next === 'doze' ? 820 : 420);
-    else if (state === 'idle') stroll(c, 'play');
+    else if (state === 'idle') { if (tryEat(c)) return; stroll(c, 'play'); }
     else if (state === 'play') { set(c, 'flip', 640); c.move = { points: [[c.x, c.y], [c.x, c.y]], lengths: [0, 0], t0: c.t0, ms: 640, arc: clamp(size * 0.7, 32, 90) }; animate(c); }
     else if (state === 'flip') {
       c.hops = planParkour(c);
       if (c.hops.length) nextHop(c); else set(c, 'doze', 820);
     }
-    else if (state === 'rest') stroll(c, 'doze');
+    else if (state === 'rest') { if (tryEat(c)) return; stroll(c, 'doze'); }
     else set(c, 'idle', between(200, 700)); // wake and anything else
   }
 
   // ---------- drawing ----------
   function draw(c, T) {
     const state = c.state, phase = clamp((T - c.t0) / Math.max(1, c.until - c.t0), 0, 1);
-    const walking = state === 'walk' || state === 'dash';
+    const walking = state === 'walk' || state === 'dash' || state === 'eatGo';
     const step = walking ? Math.floor((T - c.t0) * config.gait * (state === 'dash' ? 1.45 : 1) / 1000) % WALK.length : 0;
     const frame = WALK[step];
     if (frame !== c.frame) { c.view.setImage_(image(frame)); c.frame = frame; }
@@ -374,6 +476,7 @@
     } else if (state === 'grab') { sx = 0.91; sy = 1.16; tilt = c.tilt *= 0.86; }
     else if (state === 'stretch') { const q = wave(ease(phase)); sx += 0.22 * q; sy -= 0.23 * q; lift = size * 0.095 * q; tilt = -0.12 * c.face * q; }
     else if (state === 'play') { const q = wave(phase); sx += 0.12 * q; sy -= 0.14 * q; tilt = c.face * 0.25 * q * Math.sin(phase * Math.PI * 4); }
+    else if (state === 'eat') { const q = Math.sin(phase * Math.PI * 16), bite = Math.abs(q); sx += 0.06 * bite; sy -= 0.07 * bite; lift = -size * 0.02; tilt = c.face * 0.07 * q; }
     else if (state === 'flip') {
       const q = clamp((phase - 0.15) / 0.7, 0, 1), squash = 0.25 * wave(phase / 0.2) + 0.3 * wave((phase - 0.82) / 0.18);
       sx += squash * 0.9; sy -= squash; lift = size * squash * 0.4; tilt = c.face * 2 * Math.PI * ease(q);
@@ -459,7 +562,7 @@
       if (!needed || pageMoving || T - scanAt < 2500) return;
       scanAt = T;
       scan = { icons: list('SBIconView', 176).concat(list('SBFolderIconView', 32)), i: 0, window: host.window(),
-        landings: [], ledges: [], walls: [], shades: [], seen: new Set(), folder: klass('SBFolderIcon'), app: klass('SBApplicationIcon') };
+        landings: [], ledges: [], walls: [], shades: [], apps: [], dockCount: 0, seen: new Set(), folder: klass('SBFolderIcon'), app: klass('SBApplicationIcon') };
     }
     const end = Math.min(scan.icons.length, scan.i + 8);
     while (scan.i < end) {
@@ -476,10 +579,13 @@
       scan.seen.add(key);
       scan.walls.push(r);
       if (!isApp && !isFolder) continue;
+      const docked = config.dock && inDock(icon);
+      if (docked) scan.dockCount++;
       if (r[2] >= 20 && r[3] >= 20 && r[2] <= 128 && r[3] <= 128) {
         scan.landings.push({ icon, r });
-        if (config.dock && !inDock(icon)) scan.ledges.push(r);
+        if (config.dock && !docked) scan.ledges.push(r);
       }
+      if (isApp && art && docked) scan.apps.push({ icon, art, r });
       if (isApp && art && config.shade && !shadeBroken) scan.shades.push({ under: art, r, b });
     }
     if (scan.i < scan.icons.length) return;
@@ -490,7 +596,7 @@
       return { ...s, view: null, alpha: 0 };
     });
     for (const o of shades) if (o.view && !next.includes(o)) o.view.removeFromSuperview();
-    shades = next; landings = scan.landings; ledges = scan.ledges; walls = scan.walls; scan = null;
+    shades = next; landings = scan.landings; ledges = scan.ledges; walls = scan.walls; dockApps = scan.apps; dockCount = scan.dockCount; scan = null;
     for (const c of cats) if (c.seat) {
       const item = landings.find(o => same(o.icon, c.seat));
       if (!item) unseat(c);
@@ -572,11 +678,12 @@
     pageMoving = moving;
     if (!moving) { scanAt = -Infinity; return; }
     // The cats stay alive; only those relying on moving icons climb down.
-    closeMenu(); scan = null; landings = []; ledges = [];
+    endEat(false); nextEat = 0;
+    closeMenu(); scan = null; landings = []; ledges = []; dockApps = [];
     for (const c of cats) {
       c.hops = [];
       if (c.seat) unseat(c);
-      else if (config.dock && (c.state === 'perch' || (c.state === 'hop' && c.next === 'perch'))) toDock(c);
+      else if (config.dock && (c.state === 'perch' || (c.state === 'hop' && c.next === 'perch') || c.state === 'eat' || c.state === 'eatGo')) toDock(c);
     }
   }
 
@@ -585,7 +692,7 @@
     refreshSettings();
     checkPages();
     if (config.dock) {
-      if (!findDock()) { if (frozenAt === null) { freeze(); overlay.setHidden_(true); clearShades(); } return; }
+      if (!findDock()) { endEat(false); if (frozenAt === null) { freeze(); overlay.setHidden_(true); clearShades(); } return; }
       if (frozenAt !== null) resume();
     }
     const T = now();
@@ -600,6 +707,7 @@
         else if ((c.state === 'walk' || c.state === 'rest' || c.state === 'idle') && Math.abs(c.y - dock.y) > 5) toDock(c); // the Dock moved
       }
       draw(c, T);
+      if (eat && eat.cat === c) updateEat(T);
     }
     if (T - scanAt >= 2500 || scan) scanIcons(T);
     if (T - shadeAt >= 150) { shadeAt = T; paintShades(); }
@@ -650,6 +758,7 @@
     if (!changed) return true;
     // Rotation or a new size: carry every cat to the matching spot.
     const rotated = oldArea && bounds.some((v, i) => v !== oldArea[i]);
+    endEat(false); dockApps = []; nextEat = 0;
     for (const c of cats) {
       if (c.state !== 'grab') halt(c);
       if (rotated) { c.x *= bounds[2] / oldArea[2]; c.y *= bounds[3] / oldArea[3]; }
@@ -673,6 +782,7 @@
     if (!running) return;
     running = false;
     if (stopTick) { stopTick(); stopTick = null; }
+    endEat(false); nextEat = 0;
     closeMenu();
     for (const c of cats) if (c.state === 'grab') guarded(() => drop(c, false));
     touch = null;
@@ -710,7 +820,7 @@
       if (!config.dock) resume();
       stopTick = every(1 / FPS, () => guarded(tick));
     } else if (moved && frozenAt === null) for (const c of cats) animate(c);
-    if (!ready) { ready = true; log('Tilcayo 2.0: Home Screen overlay ready'); }
+    if (!ready) { ready = true; log('Tilcayo 2.1: Home Screen overlay ready'); }
     return true;
   }
   function guarded(fn) {
@@ -802,7 +912,7 @@
   function react(c) {
     const T = now();
     if (c.state === 'doze' || c.state === 'sleep') { set(c, 'wake', 880); return; }
-    if (c.state === 'wake' || c.state === 'hop' || c.state === 'flip' || c.state === 'seated') return;
+    if (c.state === 'wake' || c.state === 'hop' || c.state === 'flip' || c.state === 'seated' || c.state === 'eat' || c.state === 'eatGo') return;
     c.hopAt = T;
     if (config.dock) { halt(c); set(c, 'play', 500); }
     else { halt(c); c.dashUntil = T + 1000; roam(c); }
@@ -850,6 +960,7 @@
         const q = where(c);
         touch.offset = [q[0] - touch.p[0], q[1] - touch.p[1]];
         touch.grabbed = true;
+        if (eat && eat.cat === c) endEat(false);
         c.move = null; [c.x, c.y] = q; c.seat = null; c.hops = []; c.hopAt = -Infinity;
         animate(c);
         set(c, 'grab', 1e12);

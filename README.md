@@ -15,7 +15,7 @@ A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**
 2. Install **Tilcayo** from the source, then enable the tweak in **Tweaks**.
 3. Tap **Inject** and return to the Home Screen.
 
-## Tilcayo 1.0
+## Tilcayo 2.1
 
 ![Tilcayo icon](repo/icons/com.vityaig1.tilcayo.png)
 
@@ -33,7 +33,7 @@ Hold any Tilcayo and tap **Star on GitHub** to open VityaRepo. This does not sta
 
 ## Updating and troubleshooting
 
-- **An update still says 1.0:** Refresh the source in JinSB. If the installed build doesn't change, remove Tilcayo, install it again from the refreshed source, and tap **Inject**.
+- **An update still says an older version:** Refresh the source in JinSB. If the installed build doesn't change, remove Tilcayo, install it again from the refreshed source, and tap **Inject**.
 - **Reporting a bug:** Include your iOS and JinSB versions, the Tilcayo settings you used, and the relevant lines from the JinSB log.
 
 ## Build and test locally
