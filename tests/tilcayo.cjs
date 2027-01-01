@@ -89,8 +89,8 @@ function testCat(mode, compositor = false, effects = false) {
     perches:()=>perches, hops:()=>hops, air:()=>air, snakeGap:()=>snakeGap, makeHops, rememberLanding, recent:()=>recentLandings.length });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
-    prefs.starRepo=true; j.change(); j.change();
-    assert.equal(prefs.starRepo,false); assert.deepEqual(opened,['https://github.com/VityaIG1/VityaRepo']);
+    prefs.starRepo='Open Repository'; j.change(); j.change();
+    assert.equal(prefs.starRepo,'GitHub'); assert.deepEqual(opened,['https://github.com/VityaIG1/VityaRepo']);
     const wait = (name,timeout=18) => {
       for(let i=0;i<timeout*40;i++){if(physics.state()===name)return; j.advance(.025);}
       assert.fail(`expected ${name}, got ${physics.state()}: ${j.lines}`);

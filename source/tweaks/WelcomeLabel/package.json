@@ -4,33 +4,82 @@
   "version": "1.0",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "Replace the Atria greeting with saved text, local-time variables, an image of your choice and solid or cycling RGB colors.",
+  "description": "Large customizable Home Screen label for your first page only, with a custom leading image, smart time-of-day tokens, solid or smooth RGB colors, and an on-screen editor.",
   "prefs": [
     {
-      "key": "tip",
-      "title": "Tap the Home Screen greeting to edit it. Without the resident engine, use the text field below.",
-      "kind": "note"
+      "key": "size",
+      "title": "Text size (pt)",
+      "kind": "slider",
+      "min": 16,
+      "max": 40,
+      "step": 1,
+      "default": 26
     },
     {
-      "key": "template",
-      "title": "Greeting text (non-resident mode)",
-      "kind": "text",
-      "default": ""
+      "key": "iconSize",
+      "title": "Image size (pt)",
+      "kind": "slider",
+      "min": 20,
+      "max": 56,
+      "step": 2,
+      "default": 36
+    },
+    {
+      "key": "weight",
+      "title": "Font weight",
+      "kind": "choice",
+      "options": [
+        "Regular",
+        "Medium",
+        "Semibold",
+        "Bold"
+      ],
+      "default": "Bold"
+    },
+    {
+      "key": "align",
+      "title": "Alignment",
+      "kind": "choice",
+      "options": [
+        "Left",
+        "Center",
+        "Right"
+      ],
+      "default": "Left"
+    },
+    {
+      "key": "shadow",
+      "title": "Text shadow",
+      "kind": "switch",
+      "default": true
     },
     {
       "key": "vertical",
-      "title": "Standalone label offset (pt)",
+      "title": "Vertical offset (pt)",
       "kind": "slider",
-      "min": 0,
-      "max": 126,
+      "min": -30,
+      "max": 140,
+      "step": 2,
+      "default": 0
+    },
+    {
+      "key": "horizontal",
+      "title": "Horizontal offset (pt)",
+      "kind": "slider",
+      "min": -40,
+      "max": 80,
       "step": 2,
       "default": 0
     },
     {
       "key": "starRepo",
       "title": "Star VityaRepo on GitHub",
-      "kind": "switch",
-      "default": false
+      "kind": "choice",
+      "options": [
+        "GitHub",
+        "Open Repository"
+      ],
+      "default": "GitHub"
     }
   ]
 }

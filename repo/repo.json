@@ -10,7 +10,7 @@
    "description": "Pick up a playful Home Screen cat, watch it flip and nap on the Dock, or let apps and folders parade behind it.",
    "section": "Home Screen",
    "file": "packages/com.vityaig1.tilcayo-1.0.json",
-   "sha256": "f7072b742b615c8adbebf7f3ddf1ff957a038b4da967fe4374c04141664b0021",
+   "sha256": "41f28d34f5b494f39ec653359d65e96da32e65a92398951abcbcadca41271c00",
    "icon": "icons/com.vityaig1.tilcayo.png"
   },
   {
@@ -18,10 +18,10 @@
    "name": "WelcomeLabel",
    "version": "1.0",
    "author": "VityaIG1",
-   "description": "Replace the Atria greeting with saved text, local-time variables, an image of your choice and solid or cycling RGB colors.",
+   "description": "Large customizable Home Screen label for your first page only, with a custom leading image, smart time-of-day tokens, solid or smooth RGB colors, and an on-screen editor.",
    "section": "Home Screen",
    "file": "packages/com.vityaig1.welcomelabel-1.0.json",
-   "sha256": "6f8680f63bc21a824d679aa266549f76460e523526eb6307d5c9ab60a4921868",
+   "sha256": "da7460ae6b07f964a8a24f068ca67f922f8205d38d0229d6a1856c3bf64f95a8",
    "icon": "icons/com.vityaig1.welcomelabel.png"
   }
  ],
