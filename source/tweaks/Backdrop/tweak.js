@@ -162,7 +162,8 @@
     return { root, controller, scene, app };
   }
 
-  // ---------- the teardrop shape ----------
+  // ---------- the cookie shape ----------
+  const COOKIE = 9; // nine lobes, like the Material 3 Expressive cookie
   // Canonical drop: tip at (0, 0), head centre at (D, 0), then moved to (cx, cy) and mirrored for the right edge.
   function transformFor(cx, cy, dir, D) { return dir > 0 ? [1, 0, 0, 1, cx - D, cy] : [-1, 0, 0, 1, cx + D, cy]; }
   function dropPath(cx, cy, r, D, dir) {
@@ -186,8 +187,9 @@
     p.applyTransform_(transformFor(cx, cy, dir, D));
     return p;
   }
-  // The drop is drawn with plain UIKit views: a capsule body that stretches from the edge and an arrow image.
-  // Core Graphics paths and colours are not kept from a script (SpringBoard frees them), so none are used here.
+  // The drop is a Material 3 Expressive cookie: nine rounded lobes around a centre disc, all plain circular
+  // UIViews, with an arrow image on top. Core Graphics paths and colours are not kept from a script
+  // (SpringBoard frees them), so none are used here.
   function makeLayers(host) {
     const V = klass('UIView'); if (!V) { note(new Error('UIView is not available')); return null; }
     const parent = host || win; if (!parent) { note(new Error('the drop window has no view')); return null; }
@@ -198,6 +200,14 @@
       if (has(v, 'setUserInteractionEnabled:')) v.setUserInteractionEnabled_(false);
       parent.addSubview_(v);
       L[key] = v;
+    }
+    L.lobes = [];
+    for (let i = 0; i < COOKIE; i++) {
+      const lobe = V.alloc().initWithFrame_([0, 0, 1, 1]);
+      lobe.setHidden_(true); lobe.setAlpha_(0);
+      if (has(lobe, 'setUserInteractionEnabled:')) lobe.setUserInteractionEnabled_(false);
+      parent.addSubview_(lobe);
+      L.lobes.push(lobe);
     }
     let glyph = null;
     try {
@@ -226,35 +236,45 @@
         L.arrow = lab;
       }
     }
-    L.drop.layer().setCornerRadius_(1);
-    L.ring.layer().setCornerRadius_(1);
     return L;
   }
   function paint(m) {
     const L = m.layers; if (!L) return;
     const pal = palette(), idle = !(m.alpha > 0.01);
-    const edge = Number.isFinite(m.edge) ? m.edge : 0;
-    const r = Math.max(2, m.r), d = Math.round(r * 2), reach = Math.max(0, Math.abs(m.cx - edge));
-    const left = m.dir > 0 ? edge : m.cx - r;
-    const width = Math.max(d * 0.6, reach + r), top = m.cy - r;
+    const cx = m.cx, cy = m.cy, r = Math.max(2, m.r);
     if (idle) {
       for (const key of ['ring', 'drop', 'arrow']) { L[key].setHidden_(true); L[key].setAlpha_(0); }
+      if (L.lobes) for (const v of L.lobes) { v.setHidden_(true); v.setAlpha_(0); }
       return;
     }
-    L.drop.setHidden_(false); L.drop.setAlpha_(m.alpha);
-    L.drop.setBackgroundColor_(rgba(pal.dropFill, pal.dropFill[3]));
-    L.drop.setFrame_([left, top, width, d]);
-    L.drop.layer().setCornerRadius_(r);
-    const ringOn = m.ring > 0.02, pad = Math.max(2, r * 0.12);
+    // The cookie stretches a little along the drag, the way the teardrop used to.
+    const stretch = clamp(1 + ((Number.isFinite(m.D) ? m.D : r) / r - 1) * 0.12, 1, 1.28);
+    const body = rgba(pal.dropFill, pal.dropFill[3]);
+    const ringOn = m.ring > 0.02, pad = Math.max(2, r * 0.16);
     L.ring.setHidden_(!ringOn); L.ring.setAlpha_(ringOn ? m.alpha * clamp(m.ring, 0, 1) : 0);
     if (ringOn) {
+      const rr = r + pad;
       L.ring.setBackgroundColor_(rgba(pal.accent, 1));
-      L.ring.setFrame_([left - pad, top - pad, width + pad * 2, d + pad * 2]);
-      L.ring.layer().setCornerRadius_(r + pad);
+      L.ring.setFrame_([cx - rr, cy - rr, rr * 2, rr * 2]);
+      L.ring.layer().setCornerRadius_(rr);
     }
-    const a = Math.round(r * 1.24);
+    const orbit = r * 0.62, lobeR = r * 0.4, core = r * 0.68;
+    L.drop.setHidden_(false); L.drop.setAlpha_(m.alpha);
+    L.drop.setBackgroundColor_(body);
+    L.drop.setFrame_([cx - core * stretch, cy - core, core * stretch * 2, core * 2]);
+    L.drop.layer().setCornerRadius_(core);
+    const lobes = L.lobes || [];
+    for (let i = 0; i < lobes.length; i++) {
+      const a = -Math.PI / 2 + i * Math.PI * 2 / lobes.length, v = lobes[i];
+      const lx = cx + Math.cos(a) * orbit * stretch, ly = cy + Math.sin(a) * orbit;
+      v.setHidden_(false); v.setAlpha_(m.alpha);
+      v.setBackgroundColor_(body);
+      v.setFrame_([lx - lobeR * stretch, ly - lobeR, lobeR * stretch * 2, lobeR * 2]);
+      v.layer().setCornerRadius_(lobeR);
+    }
+    const a = Math.round(r * 1.02);
     L.arrow.setHidden_(false); L.arrow.setAlpha_(m.alpha);
-    L.arrow.setFrame_([m.cx - a / 2, m.cy - a / 2, a, a]);
+    L.arrow.setFrame_([cx - a / 2, cy - a / 2, a, a]);
     if (has(L.arrow, 'setTintColor:')) L.arrow.setTintColor_(rgba(pal.dropArrow, 1));
     else if (has(L.arrow, 'setTextColor:')) L.arrow.setTextColor_(rgba(pal.dropArrow, 1));
     if (has(L.arrow, 'setTransform:')) L.arrow.setTransform_(m.dir > 0 ? [1, 0, 0, 1, 0, 0] : [-1, 0, 0, -1, 0, 0]);
@@ -262,6 +282,7 @@
   function hideLayers() {
     if (!layers) return;
     for (const key of ['ring', 'drop', 'arrow']) safe(() => { layers[key].setHidden_(true); layers[key].setAlpha_(0); });
+    if (layers.lobes) for (const v of layers.lobes) safe(() => { v.setHidden_(true); v.setAlpha_(0); });
   }
 
   // ---------- animation driver ----------
@@ -525,6 +546,7 @@
       win.setFrame_([0, 0, viewW, viewH]);
       if (hostView) hostView.setFrame_([0, 0, viewW, viewH]);
       for (const key of ['ring', 'drop', 'arrow']) layers[key].setFrame_([0, 0, viewW, viewH]);
+      if (layers.lobes) for (const v of layers.lobes) v.setFrame_([0, 0, viewW, viewH]);
     }
     return true;
   }
@@ -871,7 +893,7 @@
     } else if (u < 0.72) {
       const q = (u - 0.58) / 0.14;
       alpha = 1 - easeOut(q); cx = 30 + cw * 0.62; p = 1.1; ringO = 1 - q; grow = 1 + 0.2 * wave(q);
-    } else { for (const key of ['ring', 'drop', 'arrow']) safe(() => P.layers[key].setHidden_(true)); return; }
+    } else { for (const key of ['ring', 'drop', 'arrow']) safe(() => P.layers[key].setHidden_(true)); if (P.layers.lobes) for (const v of P.layers.lobes) safe(() => v.setHidden_(true)); return; }
     const pn = Math.min(1, p), sp = 0.45, r = R * (0.55 + 0.45 * easeOut(Math.min(1, u / 0.1))) * (0.86 + 0.18 * Math.min(1.2, p)) * grow;
     const D = Math.max(r * 1.02, Math.min(cx - r * 0.12, r * (2.6 + 0.9 * sp + 0.7 * pn)));
     paint({

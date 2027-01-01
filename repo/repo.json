@@ -10,7 +10,7 @@
    "description": "Material edge-swipe back gesture: a glass drop with an arrow follows your finger from the screen edge. Works on the Home Screen and, added to an app from the settings screen, inside that app.",
    "section": "Gestures",
    "file": "packages/com.vityaig1.backdrop-1.0.json",
-   "sha256": "48b762df72d74d6ec9461eb83be11b75e6aadfd8e2817f4c227ef9771774793a",
+   "sha256": "e83783c8464b09c425c1af8d49060163f3b871d4005ead9b70382a0813b5241b",
    "icon": "icons/com.vityaig1.backdrop.png"
   },
   {
