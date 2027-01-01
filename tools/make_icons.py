@@ -8,7 +8,7 @@ R = 230 * S               # corner radius of the icon
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-DEEP, MID = (11, 16, 27), (26, 37, 56)     # one background for the whole family
+TOP, BOTTOM = (255, 234, 210), (255, 174, 100)  # pale peach to soft apricot
 BLUE, PALE = (61, 148, 255), (240, 245, 253)
 CARD = [236, 236, 788, 788]                # the repository card silhouette
 RADIUS, STROKE = 140, 34
@@ -20,7 +20,7 @@ def canvas():
     d = ImageDraw.Draw(img)
     for y in range(N):
         t = y / (N - 1)
-        d.line([(0, y), (N, y)], fill=tuple(round(DEEP[i] + (MID[i] - DEEP[i]) * t) for i in range(3)) + (255,))
+        d.line([(0, y), (N, y)], fill=tuple(round(TOP[i] + (BOTTOM[i] - TOP[i]) * t) for i in range(3)) + (255,))
     mask = Image.new("L", (N, N), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, N - 1, N - 1], radius=R, fill=255)
     img.putalpha(mask)
@@ -50,7 +50,10 @@ def vitya_repo():
         d.line([(px(390), px(430)), (px(512), px(650)), (px(634), px(430))], fill=(21, 104, 227, 255),
                width=px(58), joint="curve")
     img = canvas()
-    img.alpha_composite(centred(draw))
+    emblem = centred(draw)
+    emblem = emblem.crop(emblem.getbbox())
+    emblem = emblem.resize(tuple(round(d * 1.08) for d in emblem.size), Image.Resampling.LANCZOS)
+    img.alpha_composite(emblem, ((N - emblem.width) // 2, (N - emblem.height) // 2))
     return img
 
 
