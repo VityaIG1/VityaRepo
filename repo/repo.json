@@ -5,12 +5,12 @@
   {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
-   "version": "1.0",
+   "version": "2.0",
    "author": "VityaIG1",
    "description": "Meet up to ten Home Screen cats. Pick them up, set them on icons, or watch them roam and do Dock parkour.",
    "section": "Home Screen",
-   "file": "packages/com.vityaig1.tilcayo-1.0.json",
-   "sha256": "df616299188ad101f202c6bed6e7e353308e44d60e66b1968993091437abe2db",
+   "file": "packages/com.vityaig1.tilcayo-2.0.json",
+   "sha256": "a8ec5e13a801ceba3f9899a3a2fb2b701448ffd9bbe935e214ff3136134d320b",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],
