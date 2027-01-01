@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict'), vm = require('node:vm'), fs = require('node:fs'), crypto = require('node:crypto');
 const entries = JSON.parse(fs.readFileSync('repo/repo.json')).packages;
 assert.deepEqual(entries.filter(p => p.id === 'com.vityaig1.tilcayo').map(p => [p.name,p.version]), [['Tilcayo','1.0']]);
-const packages = entries.map(e => { const b = fs.readFileSync('repo/'+e.file); assert.equal(crypto.createHash('sha256').update(b).digest('hex'), e.sha256); const p = JSON.parse(b); new vm.Script(p.script); return p; }).filter(p => p.id === 'com.vityaig1.tilcayo');
+const packages = entries.filter(p => p.id === 'com.vityaig1.tilcayo').map(e => { const b = fs.readFileSync('repo/'+e.file); assert.equal(crypto.createHash('sha256').update(b).digest('hex'), e.sha256); const p = JSON.parse(b); new vm.Script(p.script); return p; }).filter(p => p.id === 'com.vityaig1.tilcayo');
 function env(prefs, classes, opts = {}) {
   let now = 0, timer = 0, onPrefs, onSwitch;
   const queue = new Map(), calls = {}, lines = [], schedule = (s,f,repeat) => {

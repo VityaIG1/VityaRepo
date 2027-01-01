@@ -1,0 +1,24 @@
+{
+  "id": "com.vityaig1.dragcoefficient",
+  "name": "Drag Coefficient",
+  "version": "1.0",
+  "author": "VityaIG1",
+  "section": "Animations",
+  "description": "Adjust the length of SpringBoard animations, including eligible app transitions. Does not change animations inside apps.",
+  "prefs": [
+    {
+      "key": "coefficient",
+      "title": "Animation duration multiplier",
+      "kind": "slider",
+      "min": 0.25,
+      "max": 3,
+      "step": 0.05,
+      "default": 1
+    },
+    {
+      "key": "help",
+      "title": "0.25 = faster • 1.00 = stock • 3.00 = slower. Applies to new animations.",
+      "kind": "note"
+    }
+  ]
+}

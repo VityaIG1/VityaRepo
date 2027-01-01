@@ -3,6 +3,16 @@
  "description": "Tweaks for jinsb on iOS 27 by VityaIG1.",
  "packages": [
   {
+   "id": "com.vityaig1.dragcoefficient",
+   "name": "Drag Coefficient",
+   "version": "1.0",
+   "author": "VityaIG1",
+   "description": "Adjust the length of SpringBoard animations, including eligible app transitions. Does not change animations inside apps.",
+   "section": "Animations",
+   "file": "packages/com.vityaig1.dragcoefficient-1.0.json",
+   "sha256": "ff6a41f39a2abaed326ef05ea6eb5441bb72f3fd228d47e4b1c2850bdc3ad2fc"
+  },
+  {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
    "version": "1.0",

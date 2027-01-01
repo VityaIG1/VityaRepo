@@ -1,0 +1,25 @@
+{
+ "id": "com.vityaig1.dragcoefficient",
+ "name": "Drag Coefficient",
+ "version": "1.0",
+ "author": "VityaIG1",
+ "description": "Adjust the length of SpringBoard animations, including eligible app transitions. Does not change animations inside apps.",
+ "section": "Animations",
+ "prefs": [
+  {
+   "key": "coefficient",
+   "title": "Animation duration multiplier",
+   "kind": "slider",
+   "min": 0.25,
+   "max": 3,
+   "step": 0.05,
+   "default": 1
+  },
+  {
+   "key": "help",
+   "title": "0.25 = faster • 1.00 = stock • 3.00 = slower. Applies to new animations.",
+   "kind": "note"
+  }
+ ],
+ "script": "// Drag Coefficient: adjust finite animations submitted by SpringBoard only.\n(() => {\n  let factor = 1, enabled = true, bypass = false;\n  const update = () => {\n    const raw = pref('coefficient');\n    const n = raw == null || raw === '' ? NaN : Number(raw);\n    factor = Number.isFinite(n) ? Math.max(.25, Math.min(3, n)) : 1;\n  };\n  update();\n  if (!cls('CALayer') || !cls('CAAnimation')) {\n    log('Drag Coefficient: Core Animation unavailable');\n    return;\n  }\n  onPrefs(update);\n  onSwitch(on => { enabled = !!on; if (enabled) update(); });\n  hook('CALayer', 'addAnimation:forKey:', (layer, orig, animation, key) => {\n    if (!enabled || factor === 1 || !animation || bypass ||\n        (typeof key === 'string' && key.startsWith('Tilcayo.'))) return orig();\n    let previous, eligible = false;\n    try {\n      // Never unpause a gesture-driven animation or retime a looping effect.\n      previous = Number(animation.speed());\n      const duration = Number(animation.duration());\n      eligible = previous > 0 && Number.isFinite(previous) && duration > 0 && Number.isFinite(duration) &&\n        Number(animation.timeOffset()) === 0 && Number(animation.repeatCount()) === 0 &&\n        Number(animation.repeatDuration()) === 0;\n      if (eligible) animation.setSpeed_(previous / factor);\n    } catch (_) {\n      return orig();\n    }\n    if (!eligible) return orig();\n    // CALayer copies the animation on submission. Restore the caller's object.\n    bypass = true;\n    try { return orig(); }\n    finally {\n      try { animation.setSpeed_(previous); }\n      finally { bypass = false; }\n    }\n  });\n  log('Drag Coefficient 1.0: SpringBoard animation timing ready');\n})();\n"
+}
