@@ -27,12 +27,12 @@
   {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
-   "version": "1.0",
+   "version": "1.1",
    "author": "VityaIG1",
    "description": "A tiny cat roams your Home Screen and shades nearby icon corners.",
    "section": "Home Screen",
-   "file": "packages/com.vityaig1.tilcayo-1.0.json",
-   "sha256": "293cd84e27b81954b567dfd9f01e32cd864f2dcfbd34234a583b6ed01b4bb661",
+   "file": "packages/com.vityaig1.tilcayo-1.1.json",
+   "sha256": "0b30dafcfd133c7c810aafabb4a3c462dea1e8508603bd21f7009522d1a44bae",
    "icon": "icons/com.vityaig1.tilcayo.png"
   }
  ],
