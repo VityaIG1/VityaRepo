@@ -1,16 +1,15 @@
 {
   "id": "com.vityaig1.appresolution",
   "name": "AppResolution",
-  "version": "1.0",
+  "version": "1.1",
   "author": "VityaIG1",
   "section": "Home Screen",
-  "description": "Set a size for any app from its Home Screen icon: type 1080x1080 and press Apply, Reset brings the full screen back. Also shows the version, folders and bundle ID, changes the badge or clears caches. Idea from AppData by Fouad Raheb.",
+  "description": "Set a resolution for any app from its Home Screen icon: type 1080x1080 or 1080:1080 and press Apply; Reset brings the full screen back. The icon's menu also shows the version, folders and bundle ID.",
   "prefs": [
     { "key": "menu", "title": "Show in the Icon's Menu", "kind": "switch", "default": true },
     { "key": "swipe", "title": "Swipe Up on an Icon", "kind": "switch", "default": true },
-    { "key": "mode", "title": "How a size is applied", "kind": "choice", "default": "Scale the app", "options": ["Scale the app", "Resize the scene"] },
     { "key": "after", "title": "After Apply", "kind": "choice", "default": "Open the app", "options": ["Open the app", "Nothing"] },
     { "key": "presets", "title": "Presets in the box", "kind": "text", "default": "1080x1080, 1620x1080, 1170x2532" },
-    { "kind": "note", "title": "Hold an app icon, choose AppResolution and type WIDTHxHEIGHT, for example 1080x1080; the x in the middle is required, each side is 100 to 8192. Scale shrinks the app into the middle of the screen and never restarts SpringBoard: open the app first, or let After Apply open it. Resize the scene gives the app a real frame of its own and can restart SpringBoard; a resize that stopped SpringBoard switches this setting back to Scale by itself. Reset returns the full screen. The size is kept for each app until you reset it." }
+    { "kind": "note", "title": "Type WIDTHxHEIGHT - 1080x1080 or 1080:1080, each side 100 to 8192. The size is kept for that app and lands when its screen is laid out, so open the app after Apply. Reset returns the full screen. The icon's menu also shows the version, folders and bundle ID, changes the badge or clears caches." }
   ]
 }

@@ -1,9 +1,12 @@
 """Draws the two icons of the source: VityaRepo (the source) and AppResolution (the tweak).
 
-Both are 1024 square, drawn at 4x and scaled down, so the corners and the thin strokes stay clean at 32 pt in jinsb.
+Both are 1024 square, drawn at 4x and scaled down, so corners and thin strokes stay clean at 32 pt in jinsb.
+The pair is drawn from one background and one silhouette: a rounded card with the same radius and stroke weight.
+The emblem of each icon is drawn on its own layer, measured, and moved so that it sits exactly in the middle of the
+canvas — a stack or an arrow to one side no longer drags the drawing off centre.
 """
 import os
-from PIL import Image, ImageDraw
+from PIL import Image, ImageChops, ImageDraw
 
 S = 4                     # supersampling
 N = 1024 * S
@@ -11,17 +14,19 @@ R = 230 * S               # corner radius of the icon
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(HERE)
 
-DEEP, MID = (11, 16, 27), (26, 37, 56)     # the family's background
-BLUE, PALE, INK = (61, 148, 255), (240, 245, 253), (10, 15, 25)
+DEEP, MID = (11, 16, 27), (26, 37, 56)     # one background for the whole family
+BLUE, PALE = (61, 148, 255), (240, 245, 253)
+CARD = [236, 236, 788, 788]                # the silhouette both icons share
+RADIUS, STROKE = 140, 34
 
 
-def canvas(top=DEEP, bottom=MID):
+def canvas():
     """A rounded square with a vertical gradient."""
     img = Image.new("RGBA", (N, N))
     d = ImageDraw.Draw(img)
     for y in range(N):
         t = y / (N - 1)
-        d.line([(0, y), (N, y)], fill=tuple(round(top[i] + (bottom[i] - top[i]) * t) for i in range(3)) + (255,))
+        d.line([(0, y), (N, y)], fill=tuple(round(DEEP[i] + (MID[i] - DEEP[i]) * t) for i in range(3)) + (255,))
     mask = Image.new("L", (N, N), 0)
     ImageDraw.Draw(mask).rounded_rectangle([0, 0, N - 1, N - 1], radius=R, fill=255)
     img.putalpha(mask)
@@ -32,53 +37,50 @@ def px(v):
     return int(round(v * S))
 
 
-def head(d, tip, frm, width, fill):
-    """A triangular head at tip, pointing away from frm."""
-    dx, dy = tip[0] - frm[0], tip[1] - frm[1]
-    length = (dx * dx + dy * dy) ** 0.5
-    ux, uy = dx / length, dy / length
-    base = (tip[0] - ux * width * 2.2, tip[1] - uy * width * 2.2)
-    half = width * 1.2
-    left = (base[0] - uy * half, base[1] + ux * half)
-    right = (base[0] + uy * half, base[1] - ux * half)
-    d.polygon([(px(p[0]), px(p[1])) for p in (tip, left, right)], fill=fill)
-
-
-def double_arrow(d, a, b, width, fill):
-    """A line between two points with a head at each end."""
+def arrow(d, a, b, width, length, half, fill):
+    """A line from a to b with one crisp triangle at each end."""
     d.line([(px(a[0]), px(a[1])), (px(b[0]), px(b[1]))], fill=fill, width=px(width))
-    head(d, a, b, width, fill)
-    head(d, b, a, width, fill)
+    for tip, frm in ((a, b), (b, a)):
+        dx, dy = tip[0] - frm[0], tip[1] - frm[1]
+        norm = (dx * dx + dy * dy) ** 0.5
+        ux, uy = dx / norm, dy / norm
+        base = (tip[0] - ux * length, tip[1] - uy * length)
+        d.polygon([(px(tip[0]), px(tip[1])),
+                   (px(base[0] - uy * half), px(base[1] + ux * half)),
+                   (px(base[0] + uy * half), px(base[1] - ux * half))], fill=fill)
 
 
-def brackets(d, inset, arm, width, fill):
-    """Four corner marks of a viewfinder."""
-    lo, hi = inset, 1024 - inset
-    for x, y, sx, sy in ((lo, lo, 1, 1), (hi, lo, -1, 1), (lo, hi, 1, -1), (hi, hi, -1, -1)):
-        d.line([(px(x), px(y)), (px(x + sx * arm), px(y))], fill=fill, width=px(width))
-        d.line([(px(x), px(y)), (px(x), px(y + sy * arm))], fill=fill, width=px(width))
+def centred(draw, background=None):
+    """Draws the emblem on its own layer and returns it in the middle of the canvas."""
+    layer = Image.new("RGBA", (N, N), (0, 0, 0, 0))
+    draw(ImageDraw.Draw(layer))
+    box = layer.getbbox()
+    if box:
+        layer = ImageChops.offset(layer, N // 2 - (box[0] + box[2]) // 2, N // 2 - (box[1] + box[3]) // 2)
+    return layer
 
 
 def app_resolution():
-    img = canvas((12, 26, 48), (26, 66, 120))          # its own blue-leaning background
-    d = ImageDraw.Draw(img)
-    d.rounded_rectangle([px(200), px(200), px(824), px(824)], radius=px(150),
-                        outline=PALE + (235,), width=px(34))
-    d.rounded_rectangle([px(372), px(372), px(652), px(652)], radius=px(84), fill=BLUE + (255,))
-    double_arrow(d, (200, 136), (824, 136), 38, PALE + (225,))       # its width
-    double_arrow(d, (136, 200), (136, 824), 38, PALE + (225,))       # its height
+    def draw(d):
+        d.rounded_rectangle([px(CARD[0]), px(CARD[1]), px(CARD[2]), px(CARD[3])], radius=px(RADIUS),
+                            outline=PALE + (235,), width=px(STROKE))
+        d.rounded_rectangle([px(368), px(368), px(656), px(656)], radius=px(84), fill=BLUE + (255,))
+        arrow(d, (404, 612), (612, 404), 46, 78, 58, PALE + (255,))    # the size, inside the app's own square
+    img = canvas()
+    img.alpha_composite(centred(draw, img))
     return img
 
 
 def vitya_repo():
-    img = canvas((9, 13, 24), (30, 43, 66))
-    d = ImageDraw.Draw(img)
-    for offset, alpha in ((86, 120), (43, 190)):                     # the two cards behind
-        d.rounded_rectangle([px(236 + offset), px(300 - offset), px(788 + offset), px(852 - offset)],
-                            radius=px(140), fill=BLUE + (alpha,))
-    d.rounded_rectangle([px(236), px(300), px(788), px(852)], radius=px(140), fill=PALE + (255,))
-    d.line([(px(368), px(468)), (px(512), px(700)), (px(656), px(468))], fill=(21, 104, 227, 255),
-           width=px(58), joint="curve")
+    def draw(d):
+        for offset, alpha in ((70, 120), (35, 190)):                    # the two cards behind, down and to the right
+            d.rounded_rectangle([px(CARD[0] + offset), px(CARD[1] + offset), px(CARD[2] + offset), px(CARD[3] + offset)],
+                                radius=px(RADIUS), fill=BLUE + (alpha,))
+        d.rounded_rectangle([px(CARD[0]), px(CARD[1]), px(CARD[2]), px(CARD[3])], radius=px(RADIUS), fill=PALE + (255,))
+        d.line([(px(390), px(430)), (px(512), px(650)), (px(634), px(430))], fill=(21, 104, 227, 255),
+               width=px(58), joint="curve")
+    img = canvas()
+    img.alpha_composite(centred(draw, img))
     return img
 
 
