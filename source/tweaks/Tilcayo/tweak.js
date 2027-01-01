@@ -16,7 +16,7 @@
   let layer, keyframeClass, valueClass, nativeMotion = false, pathAt = -Infinity, shadeAt = -Infinity;
   let x = 0, y = 0, dx = 1, dy = 0, turnAt = 0, lane = 0, phase = 0, seed = 0x544c4359;
 
-  let snake = [], snakePath = [], snakeGap = 0, snakeBroken = false;
+  let snake = [], snakePath = [], snakeGap = 0, snakeBroken = false, snakeReport = '';
   const drivesSnake = c => !!c && c.followIcons && !c.dock;
 
   let obstacles = [], perches = [], route = [], routeI = 0, routeAt = 0, dock = null, dockAt = -Infinity;
@@ -54,7 +54,7 @@
     }
     if (!config || next.shade !== config.shade) clearIcons();
     if (!next.moods && (state === 'stretch' || state === 'dash')) stateTo('walk', Date.now(), 0);
-    if (drivesSnake(next) !== drivesSnake(config)) clearIcons();
+    if (drivesSnake(next) !== drivesSnake(config)) { clearIcons(); snakeReport = ''; }
     snakeBroken = false;
     if (!config || next.dock !== config.dock) {
       clearIcons(); dockAt = -Infinity; jumpAt = -Infinity;
@@ -168,7 +168,9 @@
     dockAt = now; dock = null;
     try {
       for (const type of ['SBDockView', 'SBFloatingDockView']) {
-        for (const v of views(type)) {
+        let candidates;
+        try { candidates = views(type); } catch (_) { continue; }
+        for (const v of candidates || []) {
           if (!v || !same(v.window(), host.window()) || !visible(v)) continue;
           const b = overlay.call('convertRect:fromView:', v.bounds(), v);
           if (!rect(b) || b[1] < area[1] + area[3] * .5 || b[1] >= area[1] + area[3] || b[2] < 48) continue;
@@ -410,13 +412,15 @@
     }
     const { list, window, old, fresh } = scan;
     const base = active ? dockPosition(now) : null;
-    const end = Math.min(list.length, scan.i + (active ? 16 : config.dock && (state === 'dockIdle' || state === 'flip') ? 8 : 4));
-    while (scan.i < end && scan.i < 68) {
+    const bottom = active ? followerBottom(base) : 0;
+    const limit = Math.min(list.length, active ? 160 : 68);
+    const end = Math.min(limit, scan.i + (active ? 16 : config.dock && (state === 'dockIdle' || state === 'flip') ? 8 : 4));
+    while (scan.i < end) {
       const icon = list[scan.i++];
       if (!icon || !same(icon.window(), window) || !visible(icon)) continue;
-      const model = has(icon, 'icon') && icon.icon();
-      const isApp = has(model, 'isApplicationIcon') && model.isApplicationIcon();
-      const under = (isApp && has(icon, '_iconImageView') && icon._iconImageView()) || (config.mode === 'Aisles' && icon);
+      const model = readIconValue(icon, 'icon');
+      const isApp = !!readIconValue(model, 'isApplicationIcon') || (active && !!(readIconValue(model, 'applicationBundleID') || readIconValue(model, 'applicationBundleIdentifier')));
+      const under = (isApp && (readIconValue(icon, '_iconImageView') || (active && readIconValue(icon, 'iconImageView')))) || (config.mode === 'Aisles' && icon);
       if (!under) continue;
       const id = isApp ? String(under.hash()) : '';
       const moved = scan.moving.get(id);
@@ -427,10 +431,10 @@
       if (!rect(r) || r[0] + r[2] <= 0 || r[1] + r[3] <= 0 || r[0] >= area[2] || r[1] >= area[3]) continue;
       if (config.mode === 'Aisles') scan.boxes.push(r);
       if (isApp && config.dock && r[0]+r[2]*.25 >= area[0] && r[0]+r[2]*.75 <= area[0]+area[2]) scan.ledges.push(r);
-      if (base && isApp && r[1]+r[3] <= base.top && r[0] >= area[0] && r[0]+r[2] <= area[0]+area[2] && outsideDock(icon,base)) {
-        scan.followers.push({id,under,r});
+      if (active && isApp && under !== icon && r[1]+r[3] <= bottom+1 && r[0] >= area[0]-1 && r[0]+r[2] <= area[0]+area[2]+1 && outsideDock(icon,base)) {
+        scan.followers.push({id,icon,under,r});
       }
-      if (!isApp || (active && base) || !config.shade || shadeBroken) continue;
+      if (!isApp || active || !config.shade || shadeBroken) continue;
       const previous = old.get(id);
       const entry = previous && same(previous.under, under) ? previous : { id, under, opacity: 0 };
       const resized = !entry.bounds || b.some((value, i) => value !== entry.bounds[i]);
@@ -443,7 +447,7 @@
       }
       fresh.push(entry);
     }
-    if (scan.i < Math.min(list.length, 68)) return;
+    if (scan.i < limit) return;
     const retained = new Set(fresh);
     for (const e of old.values()) if (e.shade && !retained.has(e)) e.shade.removeFromSuperview();
     entries = fresh;
@@ -454,11 +458,23 @@
     perches = scan.ledges;
     const followers = scan.followers;
     scan = null;
-    if (active) snakeWork(() => syncSnake(base ? followers : []));
+    if (active) snakeWork(() => {
+      syncSnake(followers);
+      const report = `${snake.length} moving / ${followers.length} eligible`;
+      if (report !== snakeReport) { snakeReport = report; log('Tilcayo: icon snake', report); }
+    });
+  }
+  function readIconValue(object, selector) {
+    try { return has(object, selector) ? object.call(selector) : null; }
+    catch (_) { return null; }
+  }
+  function followerBottom(base) {
+    // No Dock lookup is required to run the effect. Reserve the bottom band anyway.
+    return base ? base.top : area[1]+area[3]-clamp(area[3]*.12,72,112);
   }
   function outsideDock(icon, base) {
     for (let view = icon, depth = 0; view && depth < 32; depth++) {
-      if (same(view, base.view) || has(view, 'isJittering') && view.isJittering()) return false;
+      if ((base && same(view, base.view)) || readIconValue(view, 'isJittering')) return false;
       if (has(view,'isKindOfClass:')) {
         try {
           if (['SBDockView','SBFloatingDockView'].some(name => {
@@ -484,11 +500,28 @@
       log('Tilcayo: icon snake unavailable:', String(error));
     }
   }
+  function iconCopy(e) {
+    // Icon images can be backed by a layer that UIKit's snapshot view does not capture.
+    for (const [object, selectors] of [[e.under,['displayedImage','contentsImage','image','snapshot']], [e.icon,['iconImageSnapshot']]]) {
+      for (const selector of selectors) {
+        const art = readIconValue(object, selector);
+        if (!art) continue;
+        try {
+          const copy = cls('UIImageView').alloc().initWithImage_(art);
+          if (copy) return copy;
+        } catch (_) {}
+      }
+    }
+    try {
+      if (has(e.under,'snapshotViewAfterScreenUpdates:')) return e.under.snapshotViewAfterScreenUpdates_(false);
+    } catch (_) {}
+    return null;
+  }
   function snapshot(e) {
-    if (!has(e.under,'snapshotViewAfterScreenUpdates:') || !has(e.under,'alpha') || !has(e.under,'setAlpha:')) return null;
+    if (!has(e.under,'alpha') || !has(e.under,'setAlpha:')) return null;
     const alpha = Number(e.under.alpha());
     if (!(alpha > .01)) return null;
-    const copy = e.under.snapshotViewAfterScreenUpdates_(false);
+    const copy = iconCopy(e);
     if (!copy) return null;
     const [left,top,w,h] = e.r, p = [left+w/2, top+h/2];
     const follower = { ...e, copy, p, alpha, w, h, start:0 };
@@ -499,7 +532,7 @@
       overlay.insertSubview_belowSubview_(copy,cat);
       e.under.setAlpha_(0);
       return follower;
-    } catch (error) { removeFollower(follower); throw error; }
+    } catch (_) { removeFollower(follower); return null; }
   }
   function syncSnake(fresh) {
     const available = new Map(fresh.map(e => [e.id,e]));
@@ -537,8 +570,7 @@
   }
   function moveSnake(now) {
     if (!snake.length || !snakePath.length) return;
-    const base = dockPosition(now);
-    if (!base) { stopSnake(); iconScanned = null; return; }
+    const bottom = followerBottom(dockPosition(now));
     const p = [x,y];
     const last = snakePath[snakePath.length-1];
     const traveled = last[1]+gap(p,last[0]);
@@ -555,7 +587,7 @@
       const [a,d] = snakePath[j], [b,end] = snakePath[j+1] || mark;
       const t = clamp((target-d)/Math.max(.001,end-d),0,1);
       const next = [clamp(mix(a[0],b[0],t),area[0]+e.w/2,area[0]+area[2]-e.w/2),
-        clamp(mix(a[1],b[1],t),area[1]+e.h/2,base.top-e.h/2)];
+        clamp(mix(a[1],b[1],t),area[1]+e.h/2,bottom-e.h/2)];
       if (gap(e.p,next) >= .45) { e.copy.setCenter_(next); e.p = next; }
     }
   }

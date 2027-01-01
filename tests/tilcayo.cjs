@@ -56,12 +56,17 @@ function testCat(mode, compositor = false, effects = false) {
   const ghost=mkIcon(163,707); ghost.icon.superview=()=>page;
   iconPool=[near.icon,far.icon,ghost.icon,lower.icon,adjacent.icon,higher.icon];
   const widget=v('widget'); widget.setBounds_([0,0,130,100]); widget.pos=[125,180,130,100];
-  const dock=v('dock'); dock.setBounds_([0,0,360,80]); dock.pos=[15,749,360,80];
+  const dock=v('dock'), dockClass=native(); dock.setBounds_([0,0,360,80]); dock.pos=[15,749,360,80];
+  dock.isKindOfClass_=type=>type===dockClass;
   const ctl=native({viewIfLoaded:()=>root}), shell=native({homeScreenViewController:()=>ctl}), scene=native({homeScreenController:()=>shell}), mgr=native({embeddedDisplayWindowScene:()=>scene});
   const app=native({ windowSceneManager:()=>mgr, accessibilityFrontMostApplication:()=>front?native({bundleIdentifier:()=> 'test.app'}):null });
   const lock=native({isUILocked:()=>locked});
   const j=env(prefs, {UIApplication:{sharedApplication:()=>app}, SBLockScreenManager:native({sharedInstance:()=>lock}),
-    UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})}, UIImageView:{alloc:()=>({initWithImage_:()=>v(root.children().length ? 'image' : 'cat')})},
+    SBDockView:dockClass, UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})},
+    UIImageView:{alloc:()=>({initWithImage_:art=>{
+      if (art?.fixtureIcon) { const o=v('imageCopy'); copies.push(o); return o; }
+      return v(root.children().length ? 'image' : 'cat');
+    }})},
     CAKeyframeAnimation: compositor ? native({animationWithKeyPath_:curveFor}) : null, NSValue: compositor ? native({valueWithCGPoint_:p=>p}) : null,
     NSData:{alloc:()=>({initWithBase64EncodedString_options_:s=>{assert.equal(Buffer.from(s,'base64').subarray(1,4).toString(),'PNG');return s;}})}, UIImage:{imageWithData_:s=>s} }, {test:physics, views:k=>k==='SBIconView'?(effects?[...iconPool,widget]:[near.icon,far.icon,widget]):k==='SBDockView'&&showDock?[dock]:[]});
   const apis = `Object.assign(test, {
@@ -154,8 +159,27 @@ function testCat(mode, compositor = false, effects = false) {
     assert.equal(copies.filter(c=>c.superview()).length,3);
     front=true; j.calls['frontDisplayDidChange:'](null,()=>{},native({bundleIdentifier:()=> 'test.app'}));
     assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'restore icons on leaving the Home Screen');
-    front=false; j.calls['frontDisplayDidChange:'](null,()=>{},null); j.advance(.25);
+    showDock=false; physics.rescan();
+    const alt=mkIcon(25,260), missing=mkIcon(100,260);
+    delete alt.icon._iconImageView;
+    alt.icon.iconImageView=()=>alt.under;
+    alt.icon.icon=()=>native({applicationBundleID:()=> 'test.alt'});
+    alt.under.displayedImage=()=>({fixtureIcon:true});
+    alt.under.snapshotViewAfterScreenUpdates_=()=>assert.fail('direct icon image preferred');
+    missing.under.snapshotViewAfterScreenUpdates_=()=>{throw new Error('cannot snapshot');};
+    iconPool.push(alt.icon,missing.icon);
+    front=false; j.calls['frontDisplayDidChange:'](null,()=>{},null); j.advance(.35);
+    assert.equal(physics.dock(),null,'Dock geometry unavailable');
+    assert.equal(copies.filter(c=>c.superview()).length,4,'grid still follows when Dock lookup returns nothing');
+    assert.equal(alt.under.alpha(),0,'direct image works with alternate view and bundle selectors');
+    assert.equal(missing.under.alpha(),1,'unavailable icon stays put without disabling the rest');
+    assert.equal(dockIcon.under.alpha(),1,'Dock ancestry independently excludes the icon');
+    assert(j.lines.some(l=>l.includes('4 moving / 5 eligible')));
+    const activeCopies=copies.filter(c=>c.superview()), before=activeCopies.map(c=>c.center().join());
+    j.advance(.5);
+    assert(activeCopies.every((c,i)=>c.center().join()!==before[i]),'followers keep moving with no Dock geometry');
     prefs.followIcons=false; j.change(); j.advance(.25);
+    assert.equal(alt.under.alpha(),1,'image-view fallback also restores the original');
     assert(copies.every(c=>!c.superview()) && [lower,adjacent,higher].every(e=>e.under.alpha()===1),'turning follow off restores original grid');
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false); assert.equal(j.queue.size,0); assert.equal(root.children().length,0);
