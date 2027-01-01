@@ -78,7 +78,7 @@ function testCat(mode, compositor = false, effects = false) {
   const lock=native({isUILocked:()=>locked});
   const opened=[];
   const j=env(prefs, {NSURL:native({URLWithString_:s=>s}), LSApplicationWorkspace:native({defaultWorkspace:()=>native({openURL_:s=>{opened.push(s);return true;}})}), UIApplication:{sharedApplication:()=>app}, SBLockScreenManager:native({sharedInstance:()=>lock}),
-    SBDockView:dockClass, UILabel:dockClass, UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})},
+    SBDockView:dockClass, UILabel:Object.assign(dockClass,{alloc:()=>({initWithFrame_:r=>{const o=v('menu');o.setFrame_(r);return Object.assign(o,{setText_:x=>{o.title=x;},setTextAlignment_:()=>{},setTextColor_:()=>{},setBackgroundColor_:()=>{}});}})}), UIColor:{whiteColor:()=>1,colorWithRed_green_blue_alpha_:()=>2}, UIView:{alloc:()=>({initWithFrame_:r=>{const o=v('overlay');o.setFrame_(r);return o;}})},
     UIImageView:{alloc:()=>({initWithImage_:art=>{
       if (art?.fixtureIcon) { const o=v('imageCopy'); copies.push(o); return o; }
       return v(root.children().length ? 'image' : 'cat');
@@ -93,8 +93,7 @@ function testCat(mode, compositor = false, effects = false) {
     perches:()=>perches, hops:()=>hops, air:()=>air, targets:()=>landingIcons, others:()=>extras, extraPoint, makeHops, rememberLanding, recent:()=>recentLandings.length });`;
   j.run(effects ? packages[0].script.replace(/}\)\(\);\s*$/,apis+'})();') : packages[0].script);
   if (effects) {
-    prefs.starRepo=true; j.change(); j.change();
-    assert.equal(prefs.starRepo,false); assert.deepEqual(opened,['https://github.com/VityaIG1/VityaRepo']);
+    assert(!packages[0].prefs.some(p=>p.key==='starRepo'));
     const wait = (name,timeout=18) => {
       for(let i=0;i<timeout*40;i++){if(physics.state()===name)return; j.advance(.025);}
       assert.fail(`expected ${name}, got ${physics.state()}: ${j.lines}`);
@@ -252,6 +251,15 @@ function testCat(mode, compositor = false, effects = false) {
     assert.equal(physics.state(),'seated'); movingPage=true; j.advance(.16);
     assert.equal(physics.state(),'walk','a perched cat detaches at page transition');
     movingPage=false;
+    j.advance(.12); touchAt(0,shown()); j.advance(.29);
+    const overlay=root.children()[0], menu=overlay.children().find(o=>o.title==='Star on GitHub');
+    assert(menu,'hold presents GitHub button before finger lifts');
+    touchAt(3,fingerPos); const forwardedBefore=forwarded;
+    touchAt(0,menu.center()); touchAt(3,menu.center());
+    assert.equal(forwarded,forwardedBefore); assert.deepEqual(opened,['https://github.com/VityaIG1/VityaRepo']);
+    prefs.dock=true; j.change(); wait('dockIdle'); movingPage=true; j.advance(.2);
+    assert(!overlay.isHidden(),'Dock cat remains visible through page swipe'); movingPage=false;
+
     }
     assert(j.lines.every(l=>!l.includes('unavailable')&&!l.includes('TypeError')));
     j.toggle(false);

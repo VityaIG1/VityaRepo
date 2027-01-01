@@ -98,12 +98,6 @@
       "max": 240,
       "step": 5,
       "default": 100
-    },
-    {
-      "key": "starRepo",
-      "title": "Star VityaRepo on GitHub",
-      "kind": "switch",
-      "default": false
     }
   ]
 }

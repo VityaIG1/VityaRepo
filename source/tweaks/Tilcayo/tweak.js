@@ -95,7 +95,13 @@
     obstacles = []; perches = [];
     resetRoute();
   }
+  let starMenu = null, starFrame = null, starPress = false;
+  function closeStar() {
+    if (starMenu) starMenu.removeFromSuperview();
+    starMenu = starFrame = null; starPress = false;
+  }
   function hide() {
+    closeStar();
     if (animation) { animation(); animation = null; }
     if (overlay) overlay.setHidden_(true);
     if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
@@ -955,13 +961,18 @@
     if (moving !== pageMoving) {
       pageMoving=moving;
       if (moving) {
+        closeStar();
+        if (!grabbed && !extraGrab) touch=null;
         leaveSeat(now);
         for (const e of extras) if (e.seat) {
           e.p=extraPoint(e,now); e.seat=null; e.wait=now; stopExtraPath(e); e.view.setCenter_(e.p);
         }
         shadeWork(clearIcons);
       }
-      else shadeAt = -Infinity;
+      else {
+        shadeAt = -Infinity;
+        if (config.dock && !grabbed && !extraGrab) { resetDock(now,true); dockAt = -Infinity; pathAt = -Infinity; }
+      }
     }
     return pageMoving;
   }
@@ -970,12 +981,6 @@
     const scrolling = suspendPageEffects(now);
     if (scrolling && config.dock && !grabbed && !extraGrab) {
       previous=now;
-      if (!overlay.isHidden()) {
-        overlay.setHidden_(true);
-        if (nativeMotion) layer.removeAnimationForKey_(PATH_KEY);
-        if (sleepPaint) hideSleep();
-        resetDock(now,true);
-      }
       return;
     }
     // A slow bridge call does not change walking speed; subdivide to keep turns stable.
@@ -1162,26 +1167,40 @@
   }
   function lookAtTouch(window, event) {
     if (!enabled || !animation || !host || !same(window,host.window()) || !event || event.type() !== 0) return;
-    if ((!config.tap && !config.drag) || overlay.isHidden()) return;
+    if (overlay.isHidden()) return;
     const now = Date.now(), all = event.allTouches();
-    if (!all || all.count() !== 1) { releaseGrab(now,true); releaseExtra(now,true); touch = null; return; }
+    if (!all || all.count() !== 1) { starPress=false; releaseGrab(now,true); releaseExtra(now,true); touch = null; return; }
     const finger = all.anyObject(), eventPhase = finger.phase();
-    if (eventPhase === 4) { releaseGrab(now,true); releaseExtra(now,true); touch = null; return; }
+    if (eventPhase === 4) { const consume=starPress; starPress=false; releaseGrab(now,true); releaseExtra(now,true); touch = null; return consume; }
     if (eventPhase !== 0 && eventPhase !== 1 && eventPhase !== 3) return;
     const p = finger.locationInView_(overlay);
     if (!Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)) return;
+    if (starFrame) {
+      const [left,top,w,h]=starFrame;
+      const inside = p[0]>=left && p[0]<=left+w && p[1]>=top && p[1]<=top+h;
+      if (eventPhase===0) { if (inside) { starPress=true; return true; } closeStar(); }
+      else if (starPress) { if (eventPhase===3) { closeStar(); if (inside) openRepo(); } return true; }
+    }
     if (eventPhase === 0) {
       if (grabbed) releaseGrab(now,true);
       if (extraGrab) releaseExtra(now,true);
       const pos=shownPosition(now), asleep=napping();
       const hit=(q,f=.46)=>Math.hypot((p[0]-q[0])/(size*f),(p[1]-q[1]-size*.08)/(size*.45))<=1;
       let closest=hit(pos,asleep?.53:.46) ? gap(p,pos) : Infinity, target=null;
-      if (config.drag) for (const e of extras) {
+      for (const e of extras) {
         const q=!e.hidden && extraPoint(e,now);
         if (q && hit(q) && gap(p,q)<=closest) { closest=gap(p,q); target=e; }
       }
       touch=Number.isFinite(closest) ? {p:p.slice(),at:now,moved:false,extra:target} : null;
+      if (touch) {
+        const candidate=touch;
+        after(.28,()=>guarded(()=> {
+          if (touch!==candidate || candidate.moved || !enabled || !animation || overlay.isHidden() || pageMoving) return;
+          if (showStar(candidate.p)) candidate.held=true;
+        }));
+      }
     } else if (eventPhase === 1 && touch) {
+      if (touch.held) return;
       if (gap(p,touch.p)>7) touch.moved = true;
       if (touch.extra) {
         const e=touch.extra;
@@ -1204,6 +1223,7 @@
       }
       if (grabbed) carry(p,now);
     } else if (eventPhase === 3) {
+      if (touch && touch.held) { touch=null; return; }
       if (extraGrab) {
         const e=extraGrab;
         if (gap(p,e.last)>.1) { e.raw=[p[0]+e.offset[0],p[1]+e.offset[1]]; carryExtra(e,p,now); }
@@ -1217,12 +1237,27 @@
   }
   try {
     hook('UIWindow', 'sendEvent:', (window, orig, event) => {
-      try { lookAtTouch(window,event); } catch (_) { try { releaseGrab(Date.now(),true); releaseExtra(Date.now(),true); } catch (_) {} touch = null; }
+      try { if (lookAtTouch(window,event)) return; } catch (_) { try { releaseGrab(Date.now(),true); releaseExtra(Date.now(),true); } catch (_) {} touch = null; }
       return orig();
     });
   } catch (error) { log('Tilcayo: touch unavailable:', String(error)); }
   const repoURL = 'https://github.com/VityaIG1/VityaRepo';
-  let openingRepo = false;
+  function showStar(p) {
+    const labels=cls('UILabel'), colors=cls('UIColor'), fonts=cls('UIFont');
+    if (!labels || !colors || !area || area[2]<60 || area[3]<65) return false;
+    closeStar();
+    const w=Math.min(174,area[2]-16), h=44;
+    const left=clamp(p[0]-w/2,area[0]+8,area[0]+area[2]-w-8);
+    const top=clamp(p[1]>area[1]+h+62 ? p[1]-h-34 : p[1]+34,area[1]+8,area[1]+area[3]-h-8);
+    const frame=[left,top,w,h], label=labels.alloc().initWithFrame_(frame);
+    label.setText_('Star on GitHub'); label.setTextAlignment_(1);
+    label.setTextColor_(colors.whiteColor());
+    label.setBackgroundColor_(colors.colorWithRed_green_blue_alpha_(.13,.13,.16,.97));
+    if (has(fonts,'boldSystemFontOfSize:')) label.setFont_(fonts.boldSystemFontOfSize_(15));
+    label.layer().setCornerRadius_(12); label.setClipsToBounds_(true);
+    overlay.addSubview_(label); starMenu=label; starFrame=frame;
+    return true;
+  }
   function openRepo() {
     const workspace = cls('LSApplicationWorkspace');
     const ws = has(workspace,'defaultWorkspace') && workspace.defaultWorkspace();
@@ -1233,14 +1268,8 @@
     const sb = cls('UIApplication').sharedApplication();
     if (has(sb,'applicationOpenURL:')) sb.applicationOpenURL_(url);
   }
-  function checkRepoSwitch() {
-    if (openingRepo || typeof setPref !== 'function' || !/^(true|1|yes|on)$/i.test(String(pref('starRepo')))) return;
-    openingRepo = true;
-    try { setPref('starRepo',false); openRepo(); }
-    finally { openingRepo = false; }
-  }
   function monitor() { if (!probeTimer) probeTimer = every(0.45, () => guarded(probe)); }
-  onPrefs(() => { if (enabled) guarded(checkRepoSwitch); guarded(() => { failures = 0; if (enabled) enterHome(); }); });
+  onPrefs(() => guarded(() => { failures = 0; if (enabled) enterHome(); }));
   onSwitch(value => guarded(() => {
     enabled = !!value;
     homeRetry++;

@@ -29,7 +29,7 @@ Drag a cat above an app or folder icon and release it to perch there. Pick it up
 
 You can tune movement speed (20–800 pt/s), stride animation (2–24 frames/s), cat size (30–350%), and the reach of shadows around nearby icon corners.
 
-Tilcayo has a **Star VityaRepo on GitHub** shortcut at the bottom of its JinSB settings. It opens GitHub while the tweak is running; it does not star the repo automatically.
+Hold any Tilcayo and tap **Star on GitHub** to open VityaRepo. This does not star the repository automatically.
 
 ## Updating and troubleshooting
 
