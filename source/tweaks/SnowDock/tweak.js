@@ -8,9 +8,9 @@
 //  * A hard hit splatters the ball into flakes and the snow returns. Two slow balls merge into a bigger one.
 //
 // Preferences (all optional): balls 10 (1-40), scale 100 (50-200), power 100 (30-250), regrow 25 s (4-180),
-// flakes 24 (0-80), splat on/off, merge on/off, band 18 (10-40, height in pt of the swipe zone above the Dock).
+// flakes 18 (0-80), falling on/off (the falling-snow visual only: off = much lighter), splat on/off, merge on/off, band 18 (10-40, height in pt of the swipe zone above the Dock).
 (() => {
-  const FPS = 60, COL = 6, GRAV = 1900, REPO = 'SnowDock';
+  const FPS = 60, COL = 5, GRAV = 1900;
 
   // ---------- small helpers ----------
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
@@ -29,7 +29,7 @@
   let running = false, stopTick = null, stopProbe = null, lastError = '', failures = 0, ready = false;
   let dock = null, dockAt = -Infinity, dockSeen = -Infinity, pageMoving = false, pageAt = -Infinity, dockHidden = false;
   let snow = null, balls = [], bits = [], flakes = [], ledges = [], scan = null, scanAt = -Infinity;
-  let touch = null, lastT = 0, frame = 0;
+  let touch = null, lastT = 0, frame = 0, flakesDirty = true, snowAt = 0;
 
   // ---------- settings ----------
   function text(key) { const v = pref(key); return v == null ? '' : String(v).trim(); }
@@ -41,18 +41,18 @@
   function readSettings() {
     return {
       balls: Math.round(number('balls', 10, 1, 40)), scale: number('scale', 100, 50, 200), power: number('power', 100, 30, 250),
-      regrow: number('regrow', 25, 4, 180), flakes: Math.round(number('flakes', 24, 0, 80)), band: number('band', 18, 10, 40),
-      splat: flag('splat'), merge: flag('merge')
+      regrow: number('regrow', 25, 4, 180), flakes: Math.round(number('flakes', 18, 0, 80)), band: number('band', 18, 10, 40),
+      falling: flag('falling'), splat: flag('splat'), merge: flag('merge')
     };
   }
-  const SETTING_KEYS = ['balls', 'scale', 'power', 'regrow', 'flakes', 'band', 'splat', 'merge'];
+  const SETTING_KEYS = ['balls', 'scale', 'power', 'regrow', 'flakes', 'band', 'falling', 'splat', 'merge'];
   function applySettings(next) {
     next = next || readSettings();
     const old = config;
     if (old && SETTING_KEYS.every(k => old[k] === next[k])) return false;
     config = next;
     if (!old) return true;
-    if (old.flakes !== next.flakes && overlay) syncFlakes();
+    if (old.flakes !== next.flakes || old.falling !== next.falling) flakesDirty = true;
     while (balls.length > config.balls) dropOldest();
     return true;
   }
@@ -102,6 +102,25 @@
   }
 
   // ---------- Dock ----------
+  function dockRadius(v, b) {
+    if (b[2] >= area[2] - 2) return 0; // a full-width Dock has square corners
+    for (const o of [v, read(v, 'backgroundView'), read(v, '_backgroundView')]) {
+      try { const n = Number(o && o.layer().cornerRadius()); if (n > 4 && n < b[3]) return Math.min(n, b[2] / 2); } catch (_) {}
+    }
+    return Math.min(clamp(b[3] * 0.34, 16, 40), b[2] / 2);
+  }
+  // How far the Dock's rounded top edge drops below its flat top at x.
+  function dockOff(x) {
+    const R = dock.radius;
+    if (R <= 0) return 0;
+    const dx = Math.min(x - dock.left, dock.right - x);
+    if (dx >= R) return 0;
+    if (dx <= 0) return R;
+    const k = R - dx;
+    return R - Math.sqrt(R * R - k * k);
+  }
+  const onDock = x => x >= dock.left && x <= dock.right;
+  const floorAt = x => dock.top + dockOff(clamp(x, dock.left, dock.right)) + 3;
   function findDock() {
     const t = Date.now();
     if (t - dockAt < 1000) return dock;
@@ -113,7 +132,7 @@
           if (!same(v.window(), host.window()) || !visible(v)) continue;
           const b = overlay.call('convertRect:fromView:', v.bounds(), v);
           if (!rect(b) || b[1] < area[1] + area[3] * 0.5 || b[1] >= area[1] + area[3] || b[2] < 48) continue;
-          found = { view: v, top: b[1], left: b[0], right: b[0] + b[2] };
+          found = { view: v, top: b[1], left: b[0], right: b[0] + b[2], radius: dockRadius(v, b) };
           break;
         } catch (_) {}
       }
@@ -125,98 +144,114 @@
   }
 
   // ---------- snow strip ----------
+  const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+  const colAt = x => clamp(Math.floor((x - snow.left) / snow.w), 0, snow.cols.length - 1);
   function clearSnow() {
-    if (snow) for (const c of snow.cols) c.view.removeFromSuperview();
+    if (snow) for (const c of snow.cols) { c.back.removeFromSuperview(); c.front.removeFromSuperview(); }
     snow = null;
   }
+  // Snow covers the whole Dock edge and follows its rounded corners. Each column has a blue shade layer under a white one.
   function ensureSnow() {
-    const key = [dock.left, dock.right, dock.top].map(Math.round).join();
+    const key = [dock.left, dock.right, dock.top, dock.radius].map(Math.round).join();
     if (snow && snow.key === key) return;
     const old = snow ? snow.cols.map(c => c.h) : null;
     clearSnow();
-    const inset = Math.min(20, (dock.right - dock.left) * 0.05), left = dock.left + inset;
-    const n = Math.max(4, Math.floor((dock.right - inset - left) / COL));
-    snow = { key, left, right: left + n * COL, top: dock.top, cols: [] };
+    const width = dock.right - dock.left, n = Math.max(6, Math.round(width / COL)), w = width / n, R = dock.radius;
+    snow = { key, left: dock.left, right: dock.right, top: dock.top, w, cols: [] };
+    const radius = (w + 3) / 2;
     for (let i = 0; i < n; i++) {
-      const base = clamp(7 + 3 * Math.sin(i * 0.37) + 2 * Math.sin(i * 0.91 + 1.3) + (random() - 0.5) * 1.2, 4, 12);
+      const x = dock.left + i * w, cx = x + w / 2, dx = Math.min(cx - dock.left, dock.right - cx);
+      const taper = R > 0 && dx < R ? 0.4 + 0.6 * smooth(dx / R) : 1;
+      const base = clamp((7 + 3 * Math.sin(i * 0.37) + 2 * Math.sin(i * 0.91 + 1.3) + (random() - 0.5) * 1.4) * taper, 2.5, 12);
       const h = old && old.length === n ? old[i] : base;
-      const v = dot([left + i * COL, dock.top - h + 2, COL + 1, h + 10], rgb(0.94 + random() * 0.06, 0.97 + random() * 0.03, 1));
-      overlay.addSubview_(v);
-      snow.cols.push({ view: v, h, base, shown: -1 });
+      const back = dot([x - 1.5, 0, w + 3, 20], rgb(0.76, 0.85, 0.96));
+      const front = dot([x - 1.5, 0, w + 3, 20], rgb(0.95 + random() * 0.05, 0.98, 1));
+      back.layer().setCornerRadius_(radius); front.layer().setCornerRadius_(radius);
+      snow.cols.push({ back, front, h, base, shown: -1, x, off: dockOff(cx) });
     }
+    for (const c of snow.cols) overlay.addSubview_(c.back);
+    for (const c of snow.cols) overlay.addSubview_(c.front);
     for (const b of balls) overlay.bringSubviewToFront_(b.view);
     for (const b of bits) overlay.bringSubviewToFront_(b.view);
-    for (const f of flakes) overlay.bringSubviewToFront_(f.view);
+    flakesDirty = true;
   }
   function renderSnow(dt) {
     if (!snow) return;
-    const up = 1 / config.regrow * dt;
-    for (let i = 0; i < snow.cols.length; i++) {
-      const c = snow.cols[i];
+    const up = 1 / config.regrow * dt, w = snow.w;
+    for (const c of snow.cols) {
       if (c.h < c.base) c.h = Math.min(c.base, c.h + c.base * up);
       else if (c.h > c.base) c.h = Math.max(c.base, c.h - 0.6 * dt);
       const q = Math.round(c.h * 2);
       if (q === c.shown) continue;
       c.shown = q;
-      if (c.h < 0.5) { c.view.setHidden_(true); continue; }
-      c.view.setHidden_(false);
-      c.view.setFrame_([snow.left + i * COL, snow.top - c.h + 2, COL + 1, c.h + 10]);
+      if (c.h < 0.5) { c.back.setHidden_(true); c.front.setHidden_(true); continue; }
+      c.back.setHidden_(false); c.front.setHidden_(false);
+      const y = snow.top + c.off - c.h;
+      c.back.setFrame_([c.x - 1.5, y, w + 3, c.h + 7]);
+      c.front.setFrame_([c.x - 1.5, y, w + 3, Math.max(1, c.h - 1.5)]);
     }
   }
   // Removes snow around x. Returns the amount of snow taken.
   function carve(x) {
     const R = 15;
     let got = 0;
-    const i0 = Math.max(0, Math.floor((x - R - snow.left) / COL)), i1 = Math.min(snow.cols.length - 1, Math.ceil((x + R - snow.left) / COL));
-    for (let i = i0; i <= i1; i++) {
-      const c = snow.cols[i], cx = snow.left + i * COL + COL / 2, w = 1 - Math.abs(cx - x) / R;
+    for (let i = colAt(x - R); i <= colAt(x + R); i++) {
+      const c = snow.cols[i], w = 1 - Math.abs(snow.left + (i + 0.5) * snow.w - x) / R;
       if (w <= 0 || c.h <= 0.3) continue;
       const take = c.h * 0.7 * w;
-      c.h -= take; got += take * COL;
+      c.h -= take; got += take * snow.w;
     }
     return got;
   }
   function addSnow(x, r) {
     if (!snow) return;
     const reach = r * 1.3;
-    const i0 = Math.max(0, Math.floor((x - reach - snow.left) / COL)), i1 = Math.min(snow.cols.length - 1, Math.ceil((x + reach - snow.left) / COL));
-    for (let i = i0; i <= i1; i++) {
-      const c = snow.cols[i], cx = snow.left + i * COL + COL / 2, w = 1 - Math.abs(cx - x) / reach;
+    for (let i = colAt(x - reach); i <= colAt(x + reach); i++) {
+      const c = snow.cols[i], w = 1 - Math.abs(snow.left + (i + 0.5) * snow.w - x) / reach;
       if (w > 0) c.h = Math.min(16, c.h + r * 0.6 * w);
     }
   }
-  const inBand = p => !!snow && p[0] >= snow.left - 10 && p[0] <= snow.right + 10 && p[1] >= dock.top - config.band && p[1] <= dock.top + 8;
+  const inBand = p => {
+    if (!snow || p[0] < snow.left || p[0] > snow.right) return false;
+    const f = floorAt(p[0]);
+    return p[1] >= f - 3 - config.band && p[1] <= f + 8;
+  };
 
   // ---------- snowballs ----------
+  const SPOTS = [[0.52, 0.3, 0.3], [0.22, 0.62, 0.24], [0.66, 0.66, 0.2], [0.35, 0.2, 0.16], [0.78, 0.4, 0.18], [0.45, 0.8, 0.2], [0.12, 0.38, 0.14]];
   function layoutBall(b) {
-    const r = b.r;
-    b.view.setBounds_([0, 0, 2 * r, 2 * r]);
-    b.view.layer().setCornerRadius_(r);
-    b.hl.setFrame_([-r * 0.2, -r * 0.26, 2 * r, 2 * r]);
-    b.hl.layer().setCornerRadius_(r);
-    b.spin.setFrame_([0, 0, 2 * r, 2 * r]);
-    const spots = [[0.52, 0.3, 0.3], [0.22, 0.62, 0.24], [0.66, 0.66, 0.2]];
+    const r = b.r, d = 2 * r;
+    b.view.setBounds_([0, 0, d, d]);
+    b.body.setFrame_([0, 0, d, d]); b.body.layer().setCornerRadius_(r);
+    b.mid.setFrame_([-r * 0.14, -r * 0.18, d, d]); b.mid.layer().setCornerRadius_(r);
+    b.hl.setFrame_([r * 0.16, r * 0.12, r * 0.9, r * 0.9]); b.hl.layer().setCornerRadius_(r * 0.45);
+    b.spin.setFrame_([0, 0, d, d]);
     b.specks.forEach((s, i) => {
-      const [x, y, k] = spots[i];
-      s.setFrame_([r * 2 * x, r * 2 * y, r * k, r * k]);
+      const [x, y, k] = SPOTS[i];
+      s.setFrame_([d * x, d * y, r * k, r * k]);
       s.layer().setCornerRadius_(r * k / 2);
     });
     b.key = '';
   }
+  // A ball is a shaded sphere: blue base, lit white body, soft highlight, and clumps that turn as it rolls.
   function addBall(x, y, r) {
     while (balls.length >= config.balls) dropOldest();
-    const view = cls('UIView').alloc().initWithFrame_([0, 0, 2 * r, 2 * r]);
-    view.setBackgroundColor_(rgb(0.8, 0.88, 0.98));
-    view.setClipsToBounds_(true);
+    const d = 2 * r;
+    const view = cls('UIView').alloc().initWithFrame_([0, 0, d, d]);
     view.setUserInteractionEnabled_(false);
-    const hl = dot([0, 0, 2 * r, 2 * r], rgb(0.98, 0.99, 1));
-    const spin = cls('UIView').alloc().initWithFrame_([0, 0, 2 * r, 2 * r]);
+    try { const l = view.layer(); l.setShadowOpacity_(0.3); l.setShadowRadius_(3); l.setShadowOffset_([0, 2]); } catch (_) {}
+    const body = dot([0, 0, d, d], rgb(0.72, 0.82, 0.95));
+    body.setClipsToBounds_(true);
+    const mid = dot([0, 0, d, d], rgb(0.9, 0.95, 1));
+    const spin = cls('UIView').alloc().initWithFrame_([0, 0, d, d]);
     spin.setUserInteractionEnabled_(false);
-    const specks = [0, 1, 2].map(() => dot([0, 0, 4, 4], rgb(0.72, 0.82, 0.95, 0.75)));
-    view.addSubview_(hl); view.addSubview_(spin);
+    const specks = SPOTS.map((_, i) => dot([0, 0, 4, 4], i % 3 === 0 ? rgb(1, 1, 1, 0.9) : rgb(0.7, 0.8, 0.94, 0.7)));
     specks.forEach(s => spin.addSubview_(s));
+    const hl = dot([0, 0, d, d], rgb(1, 1, 1, 0.85));
+    body.addSubview_(mid); body.addSubview_(spin); body.addSubview_(hl);
+    view.addSubview_(body);
     overlay.addSubview_(view);
-    const b = { view, hl, spin, specks, x, y, r, vx: 0, vy: 0, rot: 0, rest: false, state: 'fly', key: '' };
+    const b = { view, body, mid, hl, spin, specks, x, y, r, vx: 0, vy: 0, rot: 0, rest: false, state: 'fly', key: '' };
     layoutBall(b);
     view.setCenter_([x, y]);
     balls.push(b);
@@ -255,7 +290,9 @@
         if (b.x > l[0] - b.r * 0.35 && b.x < l[0] + l[2] + b.r * 0.35 && Math.abs(bottom - (l[1] + 2)) < 6) return l[1] + 2 - b.r;
       }
     }
-    return Math.abs(bottom - (dock.top + 3)) < 6 ? dock.top + 3 - b.r : null;
+    if (!onDock(b.x)) return null;
+    const f = floorAt(b.x);
+    return Math.abs(bottom - f) < 6 ? f - b.r : null;
   }
   function land(b, top) {
     const vy = b.vy;
@@ -268,6 +305,7 @@
     if (b.state === 'grab' || b.state === 'roll') return;
     const L = area[0], R = area[0] + area[2], Tp = area[1];
     if (b.rest) {
+      if (onDock(b.x)) b.vx += (floorAt(b.x + 3) - floorAt(b.x - 3)) / 6 * GRAV * 0.3 * dt; // roll down the rounded ends
       b.vx *= Math.exp(-2.4 * dt);
       if (Math.abs(b.vx) < 4) b.vx = 0;
       b.x += b.vx * dt; b.rot += b.vx / b.r * dt;
@@ -291,7 +329,7 @@
           if (b.x > l[0] - b.r * 0.35 && b.x < l[0] + l[2] + b.r * 0.35 && prevBottom <= t2 + 6 && bottom >= t2 && (top === null || t2 < top)) top = t2;
         }
       }
-      if (top === null && prevBottom <= dock.top + 9 && bottom >= dock.top + 3) top = dock.top + 3;
+      if (top === null && onDock(b.x)) { const f = floorAt(b.x); if (prevBottom <= f + 6 && bottom >= f) top = f; }
       if (top !== null) { land(b, top); return; }
     }
     if (b.y > area[1] + area[3] + 120) removeBall(b);
@@ -338,29 +376,34 @@
       p.view.setAlpha_(1 - p.age / p.life);
     }
   }
-  function syncFlakes() {
-    while (flakes.length > config.flakes) flakes.pop().view.removeFromSuperview();
-    while (flakes.length < config.flakes) {
-      const s = between(2, 4.5), view = dot([0, 0, s, s], rgb(1, 1, 1, 0.85));
-      const f = { view, x: area[0] + random() * area[2], y: area[1] + random() * area[3], vy: between(28, 70), ph: random() * 6.28, sw: between(0.8, 2) };
-      view.setCenter_([f.x, f.y]);
-      overlay.addSubview_(view);
-      flakes.push(f);
-    }
+  function clearFlakes() {
+    for (const v of flakes) v.removeFromSuperview();
+    flakes = [];
   }
-  function stepFlakes(dt, T) {
-    const floor = dock ? dock.top : area[1] + area[3];
-    for (const f of flakes) {
-      f.y += f.vy * dt;
-      f.x += Math.sin(T * f.sw + f.ph) * 14 * dt;
-      if (f.y >= floor) {
-        if (snow && f.x >= snow.left && f.x <= snow.right) {
-          const c = snow.cols[clamp(Math.floor((f.x - snow.left) / COL), 0, snow.cols.length - 1)];
-          c.h = Math.min(16, c.h + 0.5);
-        }
-        f.y = area[1] - 6; f.x = area[0] + random() * area[2];
-      }
-      f.view.setCenter_([f.x, f.y]);
+  // Flakes are animated once by Core Animation, so falling snow costs the script nothing per frame.
+  function buildFlakes() {
+    clearFlakes();
+    if (!config.falling || !config.flakes || !area || !dock) return;
+    let timing = null;
+    try { timing = cls('CAMediaTimingFunction').functionWithName_('easeInEaseOut'); } catch (_) {}
+    for (let i = 0; i < config.flakes; i++) {
+      const s = between(2, 4.6), x = area[0] + random() * area[2], y0 = area[1] - 8;
+      const view = dot([0, 0, s, s], rgb(1, 1, 1, between(0.6, 0.95)));
+      view.setCenter_([x, y0]);
+      overlay.addSubview_(view);
+      flakes.push(view);
+      try {
+        const dur = clamp(16 - s * 2, 5, 14) * between(0.85, 1.15), layer = view.layer();
+        const fall = cls('CABasicAnimation').animationWithKeyPath_('position.y');
+        fall.setFromValue_(y0); fall.setToValue_(dock.top); fall.setDuration_(dur);
+        fall.setRepeatCount_(1e9); fall.setTimeOffset_(random() * dur);
+        layer.addAnimation_forKey_(fall, 'SnowDock.fall');
+        const sway = cls('CABasicAnimation').animationWithKeyPath_('transform.translation.x');
+        sway.setFromValue_(-between(6, 14)); sway.setToValue_(between(6, 14)); sway.setDuration_(between(1.5, 3));
+        sway.setAutoreverses_(true); sway.setRepeatCount_(1e9); sway.setTimeOffset_(random() * 2);
+        if (timing) sway.setTimingFunction_(timing);
+        layer.addAnimation_forKey_(sway, 'SnowDock.sway');
+      } catch (_) {}
     }
   }
 
@@ -417,15 +460,20 @@
       lastT = 0;
       return;
     }
-    if (dockHidden) { dockHidden = false; overlay.setHidden_(false); }
+    if (dockHidden) { dockHidden = false; overlay.setHidden_(false); flakesDirty = true; }
     ensureSnow();
+    if (flakesDirty) { flakesDirty = false; guarded(buildFlakes); }
     const T = Date.now() / 1000, dt = lastT ? clamp(T - lastT, 0.001, 0.05) : 1 / FPS;
     lastT = T; frame++;
     renderSnow(dt);
     for (const b of balls.slice()) { stepBall(b, dt); if (balls.includes(b)) drawBall(b); }
     if (touch && touch.ball && !balls.includes(touch.ball)) touch = null;
     stepBits(dt);
-    if (frame % 2 === 0) stepFlakes(dt * 2, T);
+    if (T - snowAt > 0.4 && snow) { // a little fresh snow settles, with or without the falling visual
+      snowAt = T;
+      const c = snow.cols[Math.floor(random() * snow.cols.length)];
+      c.h = Math.min(16, c.h + 0.45);
+    }
     if (frame % 4 === 0) collide();
     scanLedges();
   }
@@ -498,11 +546,11 @@
     if (t.mass >= 40) {
       const r = clamp(minRadius() * 0.9 + 0.5 * Math.sqrt(t.mass) * config.scale / 100, minRadius(), maxRadius());
       let b = t.ball;
-      if (!b) { b = t.ball = addBall(x1, dock.top + 3 - r, r); b.state = 'roll'; }
+      if (!b) { b = t.ball = addBall(clamp(x1, dock.left, dock.right), floorAt(x1) - r, r); b.state = 'roll'; }
       else if (Math.abs(r - b.r) > 0.4) { b.r = r; layoutBall(b); }
       b.rot += (x1 - x0) / b.r;
-      b.x = clamp(x1, area[0] + b.r, area[0] + area[2] - b.r);
-      b.y = dock.top + 3 - b.r;
+      b.x = clamp(x1, dock.left, dock.right);
+      b.y = floorAt(b.x) - b.r;
       if (p[1] < b.y - b.r - 24) grab(b, p, T); // lifted off the snow: carry it
     }
     return true;
@@ -541,7 +589,6 @@
       // Rotation: carry the balls to the matching spot and rebuild the snow.
       for (const b of balls) { b.x *= bounds[2] / old[2]; b.y *= bounds[3] / old[3]; b.rest = false; b.vx = b.vy = 0; b.state = b.state === 'grab' || b.state === 'roll' ? 'fly' : b.state; }
       touch = null; clearSnow(); ledges = []; scan = null; dockAt = -Infinity;
-      for (const f of flakes) { f.x = area[0] + random() * area[2]; f.y = area[1] + random() * area[3]; }
     }
     return true;
   }
@@ -550,7 +597,7 @@
     running = false;
     if (stopTick) { stopTick(); stopTick = null; }
     endTouch(true);
-    lastT = 0;
+    lastT = 0; flakesDirty = true; // iOS drops animations while hidden
     if (overlay) overlay.setHidden_(true);
   }
   function probe() {
@@ -576,7 +623,6 @@
     }
     if (!layout(root)) { pause(); return false; }
     if (!pager) { try { pager = locatePager(root, controller); } catch (_) {} }
-    syncFlakes();
     if (!running) {
       running = true; dockHidden = false; lastT = 0;
       dockAt = -Infinity; dockSeen = Date.now(); pageAt = -Infinity; scanAt = -Infinity;
@@ -633,7 +679,7 @@
     for (const b of balls.slice()) removeBall(b);
     for (const p of bits) p.view.removeFromSuperview();
     bits = [];
-    clearSnow();
+    clearSnow(); clearFlakes();
     if (overlay) overlay.removeFromSuperview();
     host = null;
   }));
