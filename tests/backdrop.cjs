@@ -21,11 +21,14 @@ assert(!keys.includes('openSettings'), 'no Backdrop settings row in JinSB');
 assert(/Inject/.test(pkg.prefs.find(p => p.key === 'tutorial').title), 'tutorial note explains Inject');
 const theme = pkg.prefs.find(p => p.key === 'theme');
 assert.deepEqual(theme.options, ['Dark', 'Light']);
-for (const token of ["vigBackdropPan:", "UIPanGestureRecognizer", "addGestureRecognizer_(", "setWindowLevel_(1100)", "locationInView:", "setCornerRadius_", "systemImageNamed:", "snapshotViewAfterScreenUpdates:", "closeFolderAnimated:", "setContentOffset:animated:", "newClass('VIGBackdropActions'", "setPref('enabled'", "Material 3 Expressive back gesture", "inApp = ()", "function appBack", "Apply Backdrop", "effectiveApplicationShortcutItemsForIconView:", "shouldActivateApplicationShortcutItem:atIndex:forIconView:", "SBSApplicationShortcutItem", "function installedApps", "function addAppFor", "allInstalledApplications", "popViewControllerAnimated:", "dismissViewControllerAnimated:completion:"]) {
+for (const token of ["vigBackdropPan:", "UIPanGestureRecognizer", "addGestureRecognizer_(", "setWindowLevel_(1100)", "locationInView:", "setCornerRadius_", "systemImageNamed:", "snapshotViewAfterScreenUpdates:", "closeFolderAnimated:", "setContentOffset:animated:", "newClass('VIGBackdropActions'", "setPref('enabled'", "Material 3 Expressive back gesture", "inApp = ()", "function appBack", "Inject Backdrop", "effectiveApplicationShortcutItemsForIconView:", "shouldActivateApplicationShortcutItem:atIndex:forIconView:", "SBSApplicationShortcutItem", "function installedApps", "function addAppFor", "allInstalledApplications", "popViewControllerAnimated:", "dismissViewControllerAnimated:completion:"]) {
   assert(pkg.script.includes(token), 'script has ' + token);
 }
 assert(!pkg.script.includes('touchesMoved:withEvent:') && !pkg.script.includes('hitTest:withEvent:'), 'the gesture no longer depends on a hitTest hook');
-assert(!pkg.script.includes('ATOB') && !pkg.script.includes('base64'), 'no packed images');
+assert(!pkg.script.includes('ATOB'), 'no packed images besides the shortcut arrow');
+const arrows = (pkg.script.match(/dataWithBase64EncodedString_options_/g) || []).length;
+assert.equal(arrows, 1, 'one base64 arrow for the Inject Backdrop menu icon');
+assert(pkg.script.includes('SBSApplicationShortcutCustomImageIcon'), 'the arrow is a custom image icon');
 assert(!pkg.script.includes('CAShapeLayer') && !pkg.script.includes('CGPath'), 'the drop is drawn with UIKit views, no Core Graphics paths from script');
 const til = catalog.packages.find(p => p.id === 'com.vityaig1.tilcayo');
 assert(til && til.version === '2.2', 'Tilcayo 2.2 untouched');

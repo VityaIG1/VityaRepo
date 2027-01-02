@@ -505,6 +505,7 @@
     return read(mgr, 'embeddedDisplayWindowScene') || read(mgr, 'activeDisplayWindowScene');
   }
   function probe() {
+    if (!hookedShortcuts) safe(hookShortcuts);
     config = settings();
     if (!hookedShortcuts && hookTries < 120) hookShortcuts();
     if (!switched || !config.enabled) { hideAll(); return; }
@@ -891,7 +892,7 @@
     });
   }
 
-  // ---------- Apply Backdrop from the Home Screen ----------
+  // ---------- Inject Backdrop from the Home Screen ----------
   const SHORTCUT = 'com.vityaig1.backdrop.apply';
   let hookedShortcuts = false, hookLogged = false, hookTries = 0;
 
@@ -901,24 +902,21 @@
     let item = null;
     try { item = I.alloc().init(); } catch (_) {}
     if (!item) return null;
-    safe(() => { if (has(item, 'setLocalizedTitle:')) item.setLocalizedTitle_('Apply Backdrop'); });
+    safe(() => { if (has(item, 'setLocalizedTitle:')) item.setLocalizedTitle_('Inject Backdrop'); });
     safe(() => { if (has(item, 'setType:')) item.setType_(SHORTCUT); });
-    for (const [name, sel, isInit] of [
-      ['SBSApplicationShortcutSystemIcon', 'initWithSystemImageName:', true],
-      ['SBSApplicationShortcutIcon', 'iconWithSystemImageName:', false],
-      ['SBSApplicationShortcutIcon', 'iconWithSystemImageNamed:', false]
-    ]) {
-      const C = klass(name); if (!C) continue;
-      let icon = null;
-      try {
-        const target = isInit ? C.alloc() : C;
-        if (!has(target, sel)) continue;
-        icon = read(target, sel, 'arrow.uturn.backward');
-      } catch (_) {}
-      if (!icon) icon = safe(() => read(C, 'iconWithSystemImageName:', 'arrow.uturn.backward'));
-      if (icon) { safe(() => { if (has(item, 'setIcon:')) item.setIcon_(icon); }); break; }
-    }
+    // SpringBoard draws a shortcut icon from image data, so the arrow travels as a small PNG.
+    const icon = shortcutIcon();
+    if (icon) safe(() => { if (has(item, 'setIcon:')) item.setIcon_(icon); });
     return item;
+  }
+  // A tiny white arrow, base64: SBSApplicationShortcutCustomImageIcon takes exactly this.
+  const ARROW_PNG = 'iVBORw0KGgoAAAANSUhEUgAAAHgAAAB4CAYAAAA5ZDbSAAABV0lEQVR42u3dSXYCMRBEQUn3v7M4ACumbpQZsfYGf8rwSgaNAQAAAAAAAAAAAAAAAD8xUx/Y3ns/Pdg5p8CBYZtDr7a4r/ycwAfGbYu8BgKnTW/TFK/WuCZYXIHFFVhcge+L27DwWCZX4Mi4LevKJe5w2OA11wSLK7C4AoubH1jc4MDiBgcWNziwuMGBxQ0OLG5wYHGDA4s7cnfRjvyufbJOYbNDL3FH9Kp2iZsd2ScbvIs2vSdPsQk2wQiMwAQGtka8//dngk2wKT55XblOXaKLW3CadPIT56rv8ZrOg70G//WfIOvQP30XLXLBokPkgk2WyAWrSpELdtEiFxw2iFxwmiRywXGhyAXnwSIXHPiLXHJng+/JCj/w/3YQdzaILHDKp+8E9sZLYJMssMgCiyywyJ3/+P5uZHc2IPCpU+zOhuDI7mwYbgAHAAAAAAAAAAAAAADgUw/Dcdx+iIrgKwAAAABJRU5ErkJggg==';
+  function shortcutIcon() {
+    const Img = klass('SBSApplicationShortcutCustomImageIcon'); if (!Img) return null;
+    let data = null;
+    try { data = klass('NSData').dataWithBase64EncodedString_options_(ARROW_PNG, 0); } catch (_) {}
+    if (!data) return null;
+    try { return Img.alloc().initWithImagePNGData_(data); } catch (_) { return null; }
   }
   function appBundleOf(iconView) {
     if (!iconView) return '';
@@ -953,7 +951,7 @@
     return true;
   }
   function applyForApp(bundle) {
-    if (!bundle) { log('Backdrop: Apply Backdrop works on an app icon'); return; }
+    if (!bundle) { log('Backdrop: Inject Backdrop works on an app icon'); return; }
     if (!appAdded(bundle)) addAppFor(bundle);
     const info = installedApps().find(a => a.id === bundle);
     const name = info ? info.name : bundle;
@@ -992,7 +990,8 @@
     hookTries++;
     if (done) {
       hookedShortcuts = true;
-      log('Backdrop: Apply Backdrop is in the app menu (' + done + ')');
+      log('Backdrop: Inject Backdrop is in the app menu (' + done + '/4) - provider ' + (have ? 'yes' : 'no') +
+        ', image icon ' + !!klass('SBSApplicationShortcutCustomImageIcon'));
     } else if (!hookLogged) {
       hookLogged = true;
       log('Backdrop: menu hook did not install, provider ' + (have ? 'found' : 'missing') + (failed.length ? ': ' + failed.join(', ') : ''));
@@ -1035,7 +1034,7 @@
     scroll.setBackgroundColor_(rgba(pal.bg, 1));
     P.view.addSubview_(scroll); P.scroll = scroll;
     const top = safeTop + 8;
-    text(scroll, 'Apply Backdrop', [M + 6, top, W - 130, 40], 30, 0.4, pal.on);
+    text(scroll, 'Inject Backdrop', [M + 6, top, W - 130, 40], 30, 0.4, pal.on);
     text(scroll, name, [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
     pill(scroll, [W - M - 78, top + 12, 78, 40], 'Done', pal.accent, pal.onAccent, closePanel);
     let y = top + 86;

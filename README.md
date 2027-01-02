@@ -37,7 +37,7 @@ Hold any Tilcayo and tap **Star on GitHub** to open VityaRepo. This does not sta
 
 A Material 3 Expressive back gesture. Swipe in from the left or right screen edge and a cookie with an arrow appears beside the edge; let go past the threshold to go **back** — it closes an open folder, leaves the App Switcher or returns to the previous Home Screen page. Letting go earlier springs the cookie back.
 
-**Inside an app.** Long-press an app on the Home Screen, tap **Apply Backdrop**, then open JinSB, go to **Apps**, find the app and tap **Inject**. The gesture stays in that app until it is closed; after a respring, Inject again. The tutorial is also at the bottom of the tweak's settings in JinSB.
+**Inside an app.** Long-press an app on the Home Screen, tap **Inject Backdrop**, then open JinSB, go to **Apps**, find the app and tap **Inject**. The gesture stays in that app until it is closed; after a respring, Inject again. The tutorial is also at the bottom of the tweak's settings in JinSB.
 
 The settings in JinSB — **Enable back gesture**, **Gesture sensitivity**, **Swipe from edge**, **Cookie animation** and **Theme** — apply at once, without an Inject.
 
