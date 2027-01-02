@@ -33,7 +33,8 @@
   function klass(name) { try { return cls(name); } catch (_) { return null; } }
   function has(o, sel) {
     if (!o) return false;
-    try { if (typeof o.respondsToSelector_ === 'function' && o.respondsToSelector_(sel)) return true; } catch (_) {}
+    // A wrapped Objective-C object answers a function for every name, so only it can say what it has.
+    try { if (typeof o.respondsToSelector_ === 'function') return !!o.respondsToSelector_(sel); } catch (_) {}
     try { return typeof o[sel.replace(/:/g, '_')] === 'function'; } catch (_) { return false; }
   }
   function read(o, sel, ...args) {
@@ -429,10 +430,27 @@
     return toList(read(klass('SBFolderView'), 'x')).find(v => same(read(v, 'window'), read(h.root, 'window'))) || null;
   }
   function closeFolder(icons) {
+    const folder = toList(views('SBFolderView')).find(visibleChain);
     const targets = [];
-    const fc = read(icons, 'openFolderController'); if (fc) targets.push(fc);
-    if (icons) targets.push(icons);
-    for (const t of targets) if (has(t, 'closeFolderAnimated:')) { t.closeFolderAnimated_(true); return true; }
+    if (icons) {
+      targets.push(read(icons, 'openFolderController'), icons, read(icons, 'iconManager'));
+    }
+    if (folder) targets.push(read(folder, 'folderController'), read(folder, '_folderController'));
+    const calls = [
+      ['closeFolderAnimated:', [true]],
+      ['closeFolderAnimated:completion:', [true, null]],
+      ['_closeFolderAnimated:', [true]],
+      ['dismissFolderAnimated:', [true]],
+      ['popFolderAnimated:', [true]],
+      ['closeFolder', []]
+    ];
+    for (const t of targets) {
+      if (!t) continue;
+      for (const [sel, args] of calls) {
+        if (!has(t, sel)) continue;
+        try { t.call(sel, ...args); return true; } catch (_) {}
+      }
+    }
     return false;
   }
   function closeSwitcher() {
@@ -472,7 +490,10 @@
     if (inApp()) { safe(() => { log(appBack() ? 'Backdrop: back in ' + mainBundle() : 'Backdrop: nothing to go back to'); }); return; }
     safe(() => {
       const h = home(); if (!h) return;
-      if (folderOpen() && closeFolder(sbIcons())) { log('Backdrop: closed the folder'); return; }
+      if (folderOpen()) {
+        if (closeFolder(sbIcons())) { log('Backdrop: closed the folder'); return; }
+        log('Backdrop: folder close is not available on this iOS');
+      }
       if (switcherActive(h.scene) && closeSwitcher()) { log('Backdrop: left the App Switcher'); return; }
       if (previousPage(h)) { log('Backdrop: previous Home Screen page'); return; }
       log('Backdrop: nothing to go back to');
