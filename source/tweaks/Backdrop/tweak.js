@@ -503,15 +503,55 @@
     else read(s, 'setContentOffset:', [next, off[1]]);
     return true;
   }
+  // Every controller on screen, outermost first. Apps such as YouTube nest their screens as child controllers.
+  function controllerTree(root) {
+    const out = [];
+    const visit = (c, depth) => {
+      if (!c || depth > 12 || out.length >= 200) return;
+      out.push({ c, depth });
+      for (const child of toList(read(c, 'childViewControllers'))) visit(child, depth + 1);
+      const p = read(c, 'presentedViewController');
+      if (p && !same(read(p, 'presentingViewController'), read(c, 'parentViewController'))) visit(p, depth + 1);
+    };
+    visit(root, 0);
+    return out;
+  }
+  const onScreen = c => { const v = read(c, 'viewIfLoaded'); return !!v && !!read(v, 'window') && visibleChain(v); };
+  // A button the app itself offers for leaving a screen. A player's collapse button counts even while
+  // the player controls are faded out; a plain Back button has to be visible.
+  function pressLeaveButton(window) {
+    const queue = [window], found = [null, null];
+    for (let n = 0; queue.length && n < 4000; n++) {
+      const v = queue.shift();
+      for (const child of toList(read(v, 'subviews'))) queue.push(child);
+      if (!has(v, 'sendActionsForControlEvents:')) continue;
+      const name = [read(v, 'accessibilityIdentifier'), read(v, 'accessibilityLabel')].map(x => x == null ? '' : String(x));
+      if (name.some(x => /collapse|minimi[sz]e|свернуть/i.test(x))) { found[0] = found[0] || { v, name }; }
+      else if (name.some(x => /^(back|назад)$|back[._-]?button/i.test(x)) && visibleChain(v)) found[1] = found[1] || { v, name };
+    }
+    const hit = found[0] || found[1];
+    if (!hit) return false;
+    log('Backdrop: pressing ' + hit.name.filter(Boolean).join(' / '));
+    hit.v.sendActionsForControlEvents_(64);
+    return true;
+  }
   function appBack() {
     const app = klass('UIApplication').sharedApplication();
     const key = read(app, 'keyWindow') || toList(read(app, 'windows'))[0];
     const root = read(key, 'rootViewController'); if (!root) return false;
     const top = topController(root);
-    if (top && !same(top, root) && has(top, 'dismissViewControllerAnimated:completion:')) { top.dismissViewControllerAnimated_completion_(true, null); return true; }
-    for (const c of [top, root]) {
-      const stack = toList(read(c, 'viewControllers'));
-      if (stack.length > 1 && has(c, 'popViewControllerAnimated:')) { c.popViewControllerAnimated_(true); return true; }
+    if (top && !same(top, root) && read(top, 'presentingViewController') && has(top, 'dismissViewControllerAnimated:completion:')) { top.dismissViewControllerAnimated_completion_(true, null); return true; }
+    const tree = controllerTree(root);
+    // The deepest visible navigation stack first.
+    for (const node of tree.slice().sort((a, b) => b.depth - a.depth)) {
+      const stack = toList(read(node.c, 'viewControllers'));
+      if (stack.length > 1 && has(node.c, 'popViewControllerAnimated:') && onScreen(node.c)) { node.c.popViewControllerAnimated_(true); return true; }
+    }
+    if (pressLeaveButton(key)) return true;
+    // Nothing matched: list the screens, so the right one can be handled by name.
+    for (const node of tree.slice(0, 40)) {
+      const m = /^<([A-Za-z0-9_.]+)/.exec(String(read(node.c, 'description') || ''));
+      log('Backdrop: screen ' + '. '.repeat(node.depth) + (m ? m[1] : '?') + (onScreen(node.c) ? '' : ' (hidden)'));
     }
     return false;
   }
