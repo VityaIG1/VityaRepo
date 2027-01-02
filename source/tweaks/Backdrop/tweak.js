@@ -78,7 +78,7 @@
     if (!storePath) return;
     try {
       const d = klass('NSMutableDictionary').dictionary();
-      for (const k of Object.keys(local)) d.setObject_forKey_(local[k], k);
+      for (const k of Object.keys(local)) read(d, 'setObject:forKey:', String(local[k]), k);
       read(d, 'writeToFile:atomically:', storePath, true);
     } catch (_) {}
   }
@@ -689,19 +689,6 @@
     } catch (_) {}
     return 'com.34306.jinsb';
   }
-  function openJinSB() {
-    const id = jinsbBundle();
-    try {
-      const ws = read(klass('LSApplicationWorkspace'), 'defaultWorkspace');
-      if (ws && has(ws, 'openApplicationWithBundleID:')) { ws.openApplicationWithBundleID_(id); return true; }
-    } catch (_) {}
-    try {
-      const app = klass('UIApplication').sharedApplication();
-      if (has(app, 'launchApplicationWithIdentifier:suspended:')) { app.launchApplicationWithIdentifier_suspended_(id, false); return true; }
-    } catch (_) {}
-    log('Backdrop: JinSB could not be opened');
-    return false;
-  }
   function appId(bundle) { return 'com.vityaig1.backdrop.' + String(bundle).replace(/[^A-Za-z0-9._-]/g, '-'); }
   function appAdded(bundle) {
     const dir = installedDir(); if (!dir) return false;
@@ -729,12 +716,11 @@
     try {
       const home = jinsbHome(); if (!home) return false;
       const prefsDir = home + '/Library/Preferences';
-      const fm = klass('NSFileManager').defaultManager();
-      const files = toList(read(fm, 'contentsOfDirectoryAtPath:error:', prefsDir, null)).map(String);
-      const plist = files.find(f => /\.plist$/.test(f)); if (!plist) return false;
-      const path = prefsDir + '/' + plist;
+      // JinSB's own plist: the switch for a tweak lives under 'tweak.<identifier>'.
+      const path = prefsDir + '/' + jinsbBundle() + '.plist';
+      try { if (!read(klass('NSFileManager').defaultManager(), 'fileExistsAtPath:', path)) return false; } catch (_) { return false; }
       const d = klass('NSMutableDictionary').dictionaryWithContentsOfFile_(path); if (!d) return false;
-      d.setObject_forKey_(klass('NSNumber').numberWithBool_(true), 'tweak.' + id);
+      read(d, 'setObject:forKey:', klass('NSNumber').numberWithBool_(true), 'tweak.' + id);
       return !!read(d, 'writeToFile:atomically:', path, true);
     } catch (_) { return false; }
   }
@@ -747,8 +733,9 @@
       if (!own) { note(new Error('the installed Backdrop package cannot be read')); return false; }
       const id = appId(bundle), m = klass('NSMutableDictionary').dictionaryWithDictionary_(own);
       if (!m) return false;
-      m.setObject_forKey_(id, 'id'); m.setObject_forKey_(bundle, 'app');
-      m.setObject_forKey_(klass('NSNumber').numberWithDouble_(now() / 1000), 'installed');
+      read(m, 'setObject:forKey:', id, 'id');
+      read(m, 'setObject:forKey:', bundle, 'app');
+      read(m, 'setObject:forKey:', klass('NSNumber').numberWithDouble_(now() / 1000), 'installed');
       const out = read(klass('NSJSONSerialization'), 'dataWithJSONObject:options:error:', m, 0, null);
       if (!out) { note(new Error('the package for the app cannot be built')); return false; }
       if (!read(out, 'writeToFile:atomically:', dir + '/' + id + '.json', true)) { note(new Error('the package for the app cannot be saved')); return false; }
@@ -914,7 +901,7 @@
     P.view.addSubview_(scroll); P.scroll = scroll;
     const top = safeTop + 8;
     text(scroll, 'Backdrop', [M + 6, top, W - 130, 40], 32, 0.4, pal.on);
-    text(scroll, 'Material 3 Expressive back gesture', [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
+    text(scroll, 'Material 3 Expressive \u00b7 by VityaIG1', [M + 6, top + 42, W - 150, 20], 14, 0, pal.onVar);
     pill(scroll, [W - M - 78, top + 12, 78, 40], 'Done', pal.accent, pal.onAccent, closePanel);
     let y = top + 86;
     // Gesture card
@@ -949,7 +936,9 @@
       preview = { layers: L, w: cf[2], h: cf[3], t0: now() };
       startDriver();
     }
-    scroll.setContentSize_([W, Math.max(H, y + 200 + 30)]);
+    y += 200 + 10;
+    text(scroll, 'Long-press an app on the Home Screen and tap Inject Backdrop to add the gesture to it.', [M + 6, y, cw - 12, 56], 13, 0, pal.onVar);
+    scroll.setContentSize_([W, Math.max(H, y + 62)]);
     if (entrance) {
       scroll.setAlpha_(0);
       tween(280, e => { scroll.setAlpha_(e); scroll.setFrame_([0, mix(26, 0, e), W, H]); }, easeOut);
@@ -1131,10 +1120,11 @@
     const ctl = klass('UIViewController').alloc().init();
     if (!ctl) return;
     setupActions();
-    ctl.setModalPresentationStyle_(0);
+    // A page sheet: a small rounded card with the Home Screen behind it, not a full-screen take-over.
+    ctl.setModalPresentationStyle_(4);
     if (has(ctl, 'setModalInPresentation:')) ctl.setModalInPresentation_(true);
     const view = ctl.view();
-    view.setFrame_([0, 0, viewW, viewH]);
+    if (!view) return;
     panel = { ctl, view, actions: [], scroll: null, mode: 'apply' };
     h.controller.presentViewController_animated_completion_(ctl, true, null);
     after(0.03, () => safe(() => { if (panel && panel.ctl === ctl) renderApply(name, bundle, true); }));
@@ -1142,38 +1132,42 @@
   }
   function renderApply(name, bundle, entrance) {
     const P = panel; if (!P) return;
-    const st = settings(), pal = THEME[st.theme], W = viewW, H = viewH, M = 16, cw = W - M * 2;
+    const st = settings(), pal = THEME[st.theme];
     if (P.scroll) safe(() => P.scroll.removeFromSuperview());
     preview = null; P.actions = [];
+    // A sheet has its own bounds, smaller than the screen.
+    let W = viewW, H = viewH;
+    try { const b = P.view.bounds(); if (b && b[2] > 120 && b[3] > 120) { W = b[2]; H = b[3]; } } catch (_) {}
+    const M = 16, cw = W - M * 2;
     P.view.setBackgroundColor_(rgba(pal.bg, 1));
     const scroll = klass('UIScrollView').alloc().initWithFrame_([0, 0, W, H]);
     scroll.setShowsVerticalScrollIndicator_(false);
     scroll.setBackgroundColor_(rgba(pal.bg, 1));
     P.view.addSubview_(scroll); P.scroll = scroll;
-    const top = safeTop + 78;
-    text(scroll, 'Inject Backdrop', [M + 6, top, W - 130, 40], 30, 0.4, pal.on);
-    text(scroll, name, [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
-    pill(scroll, [W - M - 78, top + 12, 78, 40], 'Done', pal.accent, pal.onAccent, closePanel);
-    let y = top + 86;
-    const c = card(scroll, [M, y, cw, 452], pal);
-    text(c, 'One more step', [22, 16, cw - 44, 28], 20, 0.3, pal.on);
+    const top = 26;
+    text(scroll, 'Inject Backdrop', [M + 6, top, W - 140, 34], 26, 0.35, pal.on);
+    text(scroll, name, [M + 6, top + 36, W - 160, 20], 13, 0, pal.onVar);
+    pill(scroll, [W - M - 76, top + 4, 76, 36], 'Done', pal.surface2, pal.accent, closePanel);
+    const y = top + 74;
+    const c = card(scroll, [M, y, cw, 424], pal);
+    text(c, 'One more step', [20, 18, cw - 40, 26], 19, 0.3, pal.on);
     const listed = appAdded(bundle);
     para(c, (listed ? 'Backdrop is now listed for ' + name + '. It starts working inside the app after you Inject it in JinSB:'
       : 'JinSB was not found on this device, so the package could not be added. Add the source to JinSB first:'),
-      [22, 52, cw - 44, 84], 14, pal.onVar);
+      [20, 52, cw - 40, 84], 13.5, pal.onVar);
     para(c, '1. Open JinSB and go to the Apps tab.\n2. Find ' + name + ' and turn the Backdrop switch on.\n3. Tap Inject.',
-      [22, 146, cw - 44, 92], 15, pal.on);
-    const box = klass('UIView').alloc().initWithFrame_([14, 250, cw - 28, 128]);
+      [20, 140, cw - 40, 88], 15, pal.on);
+    const box = klass('UIView').alloc().initWithFrame_([14, 238, cw - 28, 104]);
     box.setBackgroundColor_(rgba(pal.surface2, 1)); round(box, 20);
     c.addSubview_(box);
     para(box, 'The gesture stays in the app until it is closed. After a respring, tap Inject again. Until then Backdrop keeps working on the Home Screen.',
-      [16, 12, cw - 60, 104], 13.5, pal.onVar);
-    pill(c, [14, 392, cw - 28, 44], 'Open JinSB', pal.surface2, pal.accent,
-      () => { closePanel(); after(0.35, () => safe(openJinSB)); });
-    scroll.setContentSize_([W, Math.max(H, y + 452 + 30)]);
+      [16, 12, cw - 60, 84], 13, pal.onVar);
+    pill(c, [14, 356, cw - 28, 48], "Alright I'll do it!", pal.accent, pal.onAccent, closePanel);
+    scroll.setContentSize_([W, y + 424 + 26]);
     if (entrance) {
       scroll.setAlpha_(0);
-      tween(280, e => { scroll.setAlpha_(e); scroll.setFrame_([0, mix(26, 0, e), W, H]); }, easeOut);
+      const f = scroll.frame();
+      tween(300, e => { scroll.setAlpha_(e); scroll.setFrame_([0, mix(f[1] + 18, f[1], e), W, f[3]]); }, easeOut);
     }
   }
 
