@@ -1,0 +1,76 @@
+{
+  "id": "com.vityaig1.snowdock",
+  "name": "SnowDock",
+  "version": "1.0",
+  "author": "VityaIG1",
+  "section": "Home Screen",
+  "description": "Snow on top of the Dock. Swipe through the snow to roll snowballs, pick them up, throw them across the screen, splat them on icons and watch the snow grow back.",
+  "prefs": [
+    {
+      "key": "balls",
+      "title": "Snowballs at once",
+      "kind": "slider",
+      "min": 1,
+      "max": 40,
+      "step": 1,
+      "default": 10
+    },
+    {
+      "key": "scale",
+      "title": "Snowball size (%)",
+      "kind": "slider",
+      "min": 50,
+      "max": 200,
+      "step": 5,
+      "default": 100
+    },
+    {
+      "key": "power",
+      "title": "Throw power (%)",
+      "kind": "slider",
+      "min": 30,
+      "max": 250,
+      "step": 5,
+      "default": 100
+    },
+    {
+      "key": "regrow",
+      "title": "Snow regrow time (s)",
+      "kind": "slider",
+      "min": 4,
+      "max": 180,
+      "step": 1,
+      "default": 25
+    },
+    {
+      "key": "flakes",
+      "title": "Falling flakes",
+      "kind": "slider",
+      "min": 0,
+      "max": 80,
+      "step": 1,
+      "default": 24
+    },
+    {
+      "key": "band",
+      "title": "Swipe band height (pt)",
+      "kind": "slider",
+      "min": 10,
+      "max": 40,
+      "step": 1,
+      "default": 18
+    },
+    {
+      "key": "splat",
+      "title": "Splat on hard hits",
+      "kind": "switch",
+      "default": true
+    },
+    {
+      "key": "merge",
+      "title": "Merge slow balls",
+      "kind": "switch",
+      "default": true
+    }
+  ]
+}

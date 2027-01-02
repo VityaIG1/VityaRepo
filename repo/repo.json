@@ -14,6 +14,17 @@
    "icon": "icons/com.vityaig1.backdrop.png"
   },
   {
+   "id": "com.vityaig1.snowdock",
+   "name": "SnowDock",
+   "version": "1.0",
+   "author": "VityaIG1",
+   "description": "Snow on top of the Dock. Swipe through the snow to roll snowballs, pick them up, throw them across the screen, splat them on icons and watch the snow grow back.",
+   "section": "Home Screen",
+   "file": "packages/com.vityaig1.snowdock-1.0.json",
+   "sha256": "cf1484173b07ac6aa6c651d54e4aee5027025de230bbe23baa8179430ce15156",
+   "icon": "icons/com.vityaig1.snowdock.png"
+  },
+  {
    "id": "com.vityaig1.tilcayo",
    "name": "Tilcayo",
    "version": "2.2",

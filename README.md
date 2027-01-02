@@ -1,6 +1,6 @@
 # VityaRepo
 
-A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**, maintained by **VityaIG1**. Home of **Tilcayo**, the Home Screen cat.
+A [JinSB](https://github.com/34306/jinsb) tweak source for **iOS 27.0–27.2.1**, maintained by **VityaIG1**. Home of **Tilcayo**, **Backdrop** and **SnowDock**.
 
 [Browse the catalog](https://vityaig1.github.io/VityaRepo/) · [Source manifest](https://vityaig1.github.io/VityaRepo/repo/repo.json) · [Report an issue](https://github.com/VityaIG1/VityaRepo/issues)
 
@@ -41,6 +41,16 @@ A Material 3 Expressive back gesture. Swipe in from the left or right screen edg
 
 The settings in JinSB — **Enable back gesture**, **Gesture sensitivity**, **Swipe from edge**, **Cookie animation** and **Theme** — apply at once, without an Inject.
 
+## SnowDock 1.0
+
+![SnowDock icon](repo/icons/com.vityaig1.snowdock.png)
+
+Snow on top of the Dock. A strip of thin snow columns sits on the Dock's top edge, slowly grows back and keeps catching falling flakes.
+
+Swipe sideways through the snow to carve it away and roll up a snowball that grows while you drag. Tap a snowball to pick it up, drag it around and let go to throw it; a quick tap makes it hop. Balls bounce off the screen edges and land on the Dock and on the tops of app icons. A hard hit splatters the ball into flakes and the snow returns, and two slow balls merge into a bigger one.
+
+The settings in JinSB — **Snowballs at once** (1–40), **Snowball size** (50–200%), **Throw power** (30–250%), **Snow regrow time** (4–180 s), **Falling flakes** (0–80), **Swipe band height** (10–40 pt), **Splat on hard hits** and **Merge slow balls** — apply at once, without an Inject.
+
 ## Updating and troubleshooting
 
 - **An update still says an older version:** Refresh the source in JinSB. If the installed build doesn't change, remove Tilcayo, install it again from the refreshed source, and tap **Inject**.
@@ -53,6 +63,8 @@ From the repository root, with Python 3 and Node.js installed:
 ```sh
 python3 tools/build_repo.py
 node tests/tilcayo.cjs
+node tests/backdrop.cjs
+node tests/snowdock.cjs
 ```
 
 - `source/tweaks/` — tweak scripts, settings manifests, and artwork.
