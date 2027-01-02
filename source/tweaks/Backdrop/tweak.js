@@ -120,7 +120,7 @@
   let viewW = 0, viewH = 0, safeTop = 0, safeBottom = 0;
   let g = null;                 // the running gesture
   let driver = null, tweens = [], hapticGen = null;
-  let panel = null, preview = null, actions = null, tagSeq = 0, stopProbe = null, appsOpen = false;
+  let panel = null, preview = null, actions = null, tagSeq = 0, stopProbe = null, appsOpen = false, jinsbCache = '';
   let ready = false;
 
   const palette = () => THEME[(config && config.theme) || 'Dark'] || THEME.Dark;
@@ -653,9 +653,54 @@
 
   // ---------- apps: a package for any app the user picks ----------
   let appCache = null, appCacheAt = -Infinity;
+  // SpringBoard is not sandboxed, so JinSB's folders are within reach. The pref '_documents' is handed only to the
+  // tweaks that come with JinSB, so the folder is found by the installed Backdrop package itself.
+  const OWN_PACKAGE = 'com.vityaig1.backdrop';
+  function containerCandidates() {
+    const out = [];
+    try { const docs = String(pref('_documents') || ''); if (docs) out.push(docs.replace(/\/Documents$/, '')); } catch (_) {}
+    try {
+      const fm = klass('NSFileManager').defaultManager(), base = '/var/mobile/Containers/Data/Application';
+      for (const u of toList(read(fm, 'contentsOfDirectoryAtPath:error:', base, null))) out.push(base + '/' + String(u));
+    } catch (_) {}
+    return out;
+  }
+  function jinsbHome() {
+    if (jinsbCache) return jinsbCache;
+    let fm = null;
+    try { fm = klass('NSFileManager').defaultManager(); } catch (_) {}
+    if (!fm) return '';
+    for (const c of containerCandidates()) {
+      const f = c + '/Library/Application Support/sources/installed/' + OWN_PACKAGE + '.json';
+      try { if (read(fm, 'fileExistsAtPath:', f)) { jinsbCache = c; return c; } } catch (_) {}
+    }
+    return '';
+  }
   function installedDir() {
-    const docs = String(pref('_documents') || '');
-    return docs ? docs.replace(/\/Documents$/, '/Library/Application Support/sources/installed') : '';
+    const c = jinsbHome();
+    return c ? c + '/Library/Application Support/sources/installed' : '';
+  }
+  function jinsbBundle() {
+    const c = jinsbHome(); if (!c) return '';
+    try {
+      const d = klass('NSDictionary').dictionaryWithContentsOfFile_(c + '/.com.apple.mobile_container_manager.metadata.plist');
+      const id = d ? String(read(d, 'objectForKey:', 'MCMMetadataIdentifier') || '') : '';
+      if (/^[A-Za-z0-9.-]+$/.test(id)) return id;
+    } catch (_) {}
+    return 'com.34306.jinsb';
+  }
+  function openJinSB() {
+    const id = jinsbBundle();
+    try {
+      const ws = read(klass('LSApplicationWorkspace'), 'defaultWorkspace');
+      if (ws && has(ws, 'openApplicationWithBundleID:')) { ws.openApplicationWithBundleID_(id); return true; }
+    } catch (_) {}
+    try {
+      const app = klass('UIApplication').sharedApplication();
+      if (has(app, 'launchApplicationWithIdentifier:suspended:')) { app.launchApplicationWithIdentifier_suspended_(id, false); return true; }
+    } catch (_) {}
+    log('Backdrop: JinSB could not be opened');
+    return false;
   }
   function appId(bundle) { return 'com.vityaig1.backdrop.' + String(bundle).replace(/[^A-Za-z0-9._-]/g, '-'); }
   function appAdded(bundle) {
@@ -682,8 +727,8 @@
   }
   function enableInJinSB(id) {
     try {
-      const docs = String(pref('_documents') || ''); if (!docs) return false;
-      const prefsDir = docs.replace(/\/Documents$/, '/Library/Preferences');
+      const home = jinsbHome(); if (!home) return false;
+      const prefsDir = home + '/Library/Preferences';
       const fm = klass('NSFileManager').defaultManager();
       const files = toList(read(fm, 'contentsOfDirectoryAtPath:error:', prefsDir, null)).map(String);
       const plist = files.find(f => /\.plist$/.test(f)); if (!plist) return false;
@@ -694,7 +739,7 @@
     } catch (_) { return false; }
   }
   function addAppFor(bundle) {
-    const dir = installedDir(); if (!dir) { log('Backdrop: JinSB folder is not available'); return false; }
+    const dir = installedDir(); if (!dir) { log('Backdrop: JinSB folder is not available (no container has the installed package)'); return false; }
     try {
       const data = read(klass('NSData'), 'dataWithContentsOfFile:', dir + '/com.vityaig1.backdrop.json');
       if (!data) { note(new Error('the installed Backdrop package was not found')); return false; }
@@ -1105,24 +1150,26 @@
     scroll.setShowsVerticalScrollIndicator_(false);
     scroll.setBackgroundColor_(rgba(pal.bg, 1));
     P.view.addSubview_(scroll); P.scroll = scroll;
-    const top = safeTop + 8;
+    const top = safeTop + 78;
     text(scroll, 'Inject Backdrop', [M + 6, top, W - 130, 40], 30, 0.4, pal.on);
     text(scroll, name, [M + 6, top + 42, W - 140, 20], 14, 0, pal.onVar);
     pill(scroll, [W - M - 78, top + 12, 78, 40], 'Done', pal.accent, pal.onAccent, closePanel);
     let y = top + 86;
     const c = card(scroll, [M, y, cw, 452], pal);
     text(c, 'One more step', [22, 16, cw - 44, 28], 20, 0.3, pal.on);
-    para(c, 'Backdrop is now listed for ' + name + '. It starts working inside the app after you Inject it in JinSB:',
+    const listed = appAdded(bundle);
+    para(c, (listed ? 'Backdrop is now listed for ' + name + '. It starts working inside the app after you Inject it in JinSB:'
+      : 'JinSB was not found on this device, so the package could not be added. Add the source to JinSB first:'),
       [22, 52, cw - 44, 84], 14, pal.onVar);
-    para(c, '1. Open JinSB and go to the Apps tab.\n2. Find ' + name + ' in the list.\n3. Tap Inject.',
+    para(c, '1. Open JinSB and go to the Apps tab.\n2. Find ' + name + ' and turn the Backdrop switch on.\n3. Tap Inject.',
       [22, 146, cw - 44, 92], 15, pal.on);
     const box = klass('UIView').alloc().initWithFrame_([14, 250, cw - 28, 128]);
     box.setBackgroundColor_(rgba(pal.surface2, 1)); round(box, 20);
     c.addSubview_(box);
     para(box, 'The gesture stays in the app until it is closed. After a respring, tap Inject again. Until then Backdrop keeps working on the Home Screen.',
       [16, 12, cw - 60, 104], 13.5, pal.onVar);
-    pill(c, [14, 392, cw - 28, 44], 'Backdrop settings', pal.surface2, pal.accent,
-      () => { closePanel(); after(0.45, () => safe(openPanel)); });
+    pill(c, [14, 392, cw - 28, 44], 'Open JinSB', pal.surface2, pal.accent,
+      () => { closePanel(); after(0.35, () => safe(openJinSB)); });
     scroll.setContentSize_([W, Math.max(H, y + 452 + 30)]);
     if (entrance) {
       scroll.setAlpha_(0);
