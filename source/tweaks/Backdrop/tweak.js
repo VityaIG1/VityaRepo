@@ -688,7 +688,7 @@
     const c = jinsbHome(); if (!c) return '';
     try {
       const d = klass('NSDictionary').dictionaryWithContentsOfFile_(c + '/.com.apple.mobile_container_manager.metadata.plist');
-      const id = d ? String(read(d, 'objectForKey:', 'MCMMetadataIdentifier') || '') : '';
+      const id = d ? textOf(field(d, 'MCMMetadataIdentifier')) : '';
       if (/^[A-Za-z0-9.-]+$/.test(id)) return id;
     } catch (_) {}
     return 'com.34306.jinsb';
@@ -732,6 +732,17 @@
     if (v == null) return '';
     return typeof v === 'object' && has(v, 'description') ? String(v.description()) : String(v);
   }
+  // The bridge can hand a dictionary over as a plain JavaScript object. Only a wrapped one has selectors.
+  const isPlain = d => !!d && typeof d === 'object' && typeof d.respondsToSelector_ !== 'function';
+  const field = (d, k) => !d ? null : isPlain(d) ? d[k] : send(d, 'objectForKey:', k);
+  // A null would become a nil inside an NSDictionary on the way back, so nulls are dropped.
+  function noNulls(v) {
+    if (Array.isArray(v)) return v.filter(x => x != null).map(noNulls);
+    if (!v || Object.prototype.toString.call(v) !== '[object Object]' || !isPlain(v)) return v;
+    const o = {};
+    for (const k of Object.keys(v)) if (v[k] != null) o[k] = noNulls(v[k]);
+    return o;
+  }
   function readPackage(path) {
     const data = send(klass('NSData'), 'dataWithContentsOfFile:', path);
     if (!data) throw new Error('no file at ' + path);
@@ -744,28 +755,30 @@
   function writePackage(dir, bundle, id) {
     let m = null;
     if (!step('package read', () => {
-      m = send(klass('NSMutableDictionary'), 'dictionaryWithDictionary:', readPackage(dir + '/' + OWN_PACKAGE + '.json'));
-      if (!m) throw new Error('no mutable copy');
-      if (!textOf(send(m, 'objectForKey:', 'script'))) throw new Error('the Backdrop package has no script');
+      const own = readPackage(dir + '/' + OWN_PACKAGE + '.json');
+      m = isPlain(own) ? noNulls(own) : send(klass('NSMutableDictionary'), 'dictionaryWithDictionary:', own);
+      if (isPlain(own)) log('Backdrop: package is a plain object: ' + Object.keys(m).join(', '));
+      if (!textOf(field(m, 'script'))) throw new Error('the Backdrop package has no script');
     })) return false;
-    if (!step('package fields', () => {
-      send(m, 'setObject:forKey:', id, 'id');
-      send(m, 'setObject:forKey:', bundle, 'app');
-    })) return false;
+    const put = (k, v) => { if (isPlain(m)) m[k] = v; else send(m, 'setObject:forKey:', v, k); };
+    if (!step('package fields', () => { put('id', id); put('app', bundle); })) return false;
     // Optional fields: none of them may stop the package from being written.
     const optional = [['name', 'Backdrop'], ['version', '1.0'], ['description', 'Edge-swipe back gesture']];
     for (const [k, v] of optional) {
-      try { if (!textOf(send(m, 'objectForKey:', k))) send(m, 'setObject:forKey:', v, k); }
+      try { if (!textOf(field(m, k))) put(k, v); }
       catch (error) { log('Backdrop: package field ' + k + ' skipped: ' + error); }
     }
-    try { send(m, 'setObject:forKey:', send(klass('NSNumber'), 'numberWithDouble:', now() / 1000), 'installed'); }
+    try { put('installed', now() / 1000); }
     catch (error) { log('Backdrop: package field installed skipped: ' + error); }
     return step('package write ' + id + '.json', () => {
       const path = dir + '/' + id + '.json';
       const out = send(klass('NSJSONSerialization'), 'dataWithJSONObject:options:error:', m, 0, null);
       if (!out) throw new Error('the package cannot be serialised');
       if (!send(out, 'writeToFile:atomically:', path, true)) throw new Error('writeToFile returned false');
-      if (textOf(send(readPackage(path), 'objectForKey:', 'id')) !== id) throw new Error('the saved id does not match');
+      const back = readPackage(path);
+      if (textOf(field(back, 'id')) !== id) throw new Error('the saved id does not match');
+      if (textOf(field(back, 'app')) !== bundle) throw new Error('the saved app does not match');
+      if (!textOf(field(back, 'script'))) throw new Error('the saved script is empty');
     });
   }
   // The switch is NSUserDefaults of JinSB's domain, key 'tweak.<identifier>'.
@@ -791,19 +804,9 @@
       set(send(send(klass('NSUserDefaults'), 'alloc'), 'initWithSuiteName:', bundle));
     });
     // cfprefsd saves with a delay; the file in JinSB's container shows where the key really went.
-    const saved = () => {
-      const d = read(klass('NSDictionary'), 'dictionaryWithContentsOfFile:', path);
-      return /^(1|true|yes)$/i.test(textOf(read(d, 'objectForKey:', key)));
-    };
-    after(1.5, () => safe(() => {
-      if (saved()) { log('Backdrop: switch is in JinSB plist: yes'); return; }
-      log('Backdrop: switch is in JinSB plist: no, writing the file');
-      step('switch via plist file', () => {
-        const d = send(klass('NSMutableDictionary'), 'dictionaryWithContentsOfFile:', path);
-        if (!d) throw new Error('no file at ' + path);
-        send(d, 'setObject:forKey:', send(klass('NSNumber'), 'numberWithBool:', true), key);
-        if (!send(d, 'writeToFile:atomically:', path, true)) throw new Error('writeToFile returned false');
-      });
+    after(1.5, () => step('switch check', () => {
+      const d = send(klass('NSDictionary'), 'dictionaryWithContentsOfFile:', path);
+      log('Backdrop: switch is in JinSB plist: ' + (/^(1|true|yes)$/i.test(textOf(field(d, key))) ? 'yes' : 'no'));
     }));
     return inContainer || inSuite;
   }
