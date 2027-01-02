@@ -925,8 +925,11 @@
     if (!item) return null;
     safe(() => { if (has(item, 'setLocalizedTitle:')) item.setLocalizedTitle_('Inject Backdrop'); });
     safe(() => { if (has(item, 'setType:')) item.setType_(SHORTCUT); });
-    // SpringBoard draws a shortcut icon from image data, so the arrow travels as a small PNG.
-    const icon = shortcutIcon();
+    // A system symbol is what the Home Screen menu shows best; the PNG arrow stays as a fallback.
+    const Sys = klass('SBSApplicationShortcutSystemIcon');
+    let icon = null;
+    if (Sys) { try { icon = Sys.alloc().initWithSystemImageName_('arrow.uturn.backward'); } catch (_) {} }
+    if (!icon) icon = shortcutIcon();
     if (icon) safe(() => { if (has(item, 'setIcon:')) item.setIcon_(icon); });
     return item;
   }
@@ -941,6 +944,12 @@
   }
   function appBundleOf(iconView) {
     if (!iconView) return '';
+    try {
+      if (has(iconView, 'applicationBundleIdentifierForShortcuts')) {
+        const quick = String(read(iconView, 'applicationBundleIdentifierForShortcuts') || '');
+        if (quick && /^[A-Za-z0-9.-]+$/.test(quick)) return quick;
+      }
+    } catch (_) {}
     try {
       const icon = read(iconView, 'icon');
       const app = icon ? read(icon, 'application') : null;
@@ -990,6 +999,14 @@
       } catch (error) { note(error); failed.push(sel); }
       return false;
     };
+    tryHook('SBHomeScreenController', 'iconManager:applicationShortcutItemsForIconView:', (self, orig, manager, iconView) => {
+      const base = orig(manager, iconView);
+      try { return withApply(base, iconView); } catch (error) { note(error); return base; }
+    });
+    tryHook('SBHomeScreenController', 'iconManager:shouldActivateApplicationShortcutItem:atIndex:forIconView:', (self, orig, manager, item, index, iconView) => {
+      try { if (activateApply(item, iconView)) return 0; } catch (error) { note(error); }
+      return orig(manager, item, index, iconView);
+    });
     if (have) {
       tryHook(P, 'effectiveApplicationShortcutItemsForIconView:', (self, orig, iconView) => {
         const base = orig(iconView);
@@ -1011,8 +1028,9 @@
     hookTries++;
     if (done) {
       hookedShortcuts = true;
-      log('Backdrop: Inject Backdrop is in the app menu (' + done + '/4) - provider ' + (have ? 'yes' : 'no') +
-        ', image icon ' + !!klass('SBSApplicationShortcutCustomImageIcon'));
+      log('Backdrop: Inject Backdrop is in the app menu (' + done + '/6) - home screen ' +
+        (klass('SBHomeScreenController') ? 'yes' : 'no') + ', provider ' + (have ? 'yes' : 'no') +
+        ', system icon ' + !!klass('SBSApplicationShortcutSystemIcon'));
     } else if (!hookLogged) {
       hookLogged = true;
       log('Backdrop: menu hook did not install, provider ' + (have ? 'found' : 'missing') + (failed.length ? ': ' + failed.join(', ') : ''));

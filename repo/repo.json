@@ -10,7 +10,7 @@
    "description": "Android-style back gesture for iOS. Swipe in from either screen edge and the Material 3 Expressive cookie follows your finger; let go to go back. Long-press any app on the Home Screen and tap Inject Backdrop to add the gesture to that app through JinSB.",
    "section": "Gestures",
    "file": "packages/com.vityaig1.backdrop-1.0.json",
-   "sha256": "1af039e4f67b08e6f2f1033f83373e61c96b005593acb1078fc27481ad7d648a",
+   "sha256": "909e1e5503fa993a992b9493f80219dd81d0c5d31c420c3b59aa62ead4a29bd4",
    "icon": "icons/com.vityaig1.backdrop.png"
   },
   {
