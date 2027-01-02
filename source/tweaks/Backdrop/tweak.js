@@ -122,6 +122,7 @@
   let driver = null, tweens = [], hapticGen = null;
   let panel = null, preview = null, actions = null, tagSeq = 0, stopProbe = null, appsOpen = false, jinsbCache = '';
   let ready = false;
+  let sheetWin = null, sheetRoot = null;
 
   const palette = () => THEME[(config && config.theme) || 'Dark'] || THEME.Dark;
   const dropRadius = () => clamp(Math.min(viewW, viewH) * 0.052, 26, 40);
@@ -558,6 +559,9 @@
     config = settings();
     if (!hookedShortcuts && hookTries < 120) hookShortcuts();
     if (!switched || !config.enabled) { hideAll(); return; }
+    // The Inject card belongs to the Home Screen: it goes away on lock or when an app comes forward.
+    if (panel && panel.mode === 'apply' &&
+      (!springboardFront() || read(read(klass('SBLockScreenManager'), 'sharedInstance'), 'isUILocked'))) closePanel(true);
     if (panel) { hideWin(); return; }
     const scene = currentScene();
     if (!scene) { hideWin(); return; }
@@ -649,7 +653,7 @@
     if (win && !win.isHidden()) win.setHidden_(true);
     if (strips) { strips.left.setHidden_(true); strips.right.setHidden_(true); }
   }
-  function hideAll() { closePanel(); hideWin(); stopDriver(); }
+  function hideAll() { closePanel(true); hideWin(); stopDriver(); }
 
   // ---------- apps: a package for any app the user picks ----------
   let appCache = null, appCacheAt = -Infinity;
@@ -712,37 +716,112 @@
     appCache = out; appCacheAt = t;
     return out;
   }
+  // Like read(), but it throws instead of answering null, so a failed step shows up in the log.
+  function send(o, sel, ...args) {
+    if (!o) throw new Error('no object for ' + sel);
+    const m = o[sel.replace(/:/g, '_')];
+    if (typeof m === 'function') return m.apply(o, args);
+    if (typeof o.call === 'function') return o.call(sel, ...args);
+    throw new Error(sel + ' is not available');
+  }
+  function step(name, fn) {
+    try { fn(); log('Backdrop: ' + name + ' ok'); return true; }
+    catch (error) { log('Backdrop: ' + name + ' failed: ' + error); return false; }
+  }
+  function textOf(v) {
+    if (v == null) return '';
+    return typeof v === 'object' && has(v, 'description') ? String(v.description()) : String(v);
+  }
+  function readPackage(path) {
+    const data = send(klass('NSData'), 'dataWithContentsOfFile:', path);
+    if (!data) throw new Error('no file at ' + path);
+    const d = send(klass('NSJSONSerialization'), 'JSONObjectWithData:options:error:', data, 1, null);
+    if (!d) throw new Error('not valid JSON: ' + path);
+    return d;
+  }
+  // Always rewritten, so a second Inject Backdrop repairs a package left over from a failed one.
+  // JinSB takes the file only if 'id' equals the file name and 'script' is a non-empty string.
+  function writePackage(dir, bundle, id) {
+    let m = null;
+    if (!step('package read', () => {
+      m = send(klass('NSMutableDictionary'), 'dictionaryWithDictionary:', readPackage(dir + '/' + OWN_PACKAGE + '.json'));
+      if (!m) throw new Error('no mutable copy');
+      if (!textOf(send(m, 'objectForKey:', 'script'))) throw new Error('the Backdrop package has no script');
+    })) return false;
+    if (!step('package fields', () => {
+      send(m, 'setObject:forKey:', id, 'id');
+      send(m, 'setObject:forKey:', bundle, 'app');
+    })) return false;
+    // Optional fields: none of them may stop the package from being written.
+    const optional = [['name', 'Backdrop'], ['version', '1.0'], ['description', 'Edge-swipe back gesture']];
+    for (const [k, v] of optional) {
+      try { if (!textOf(send(m, 'objectForKey:', k))) send(m, 'setObject:forKey:', v, k); }
+      catch (error) { log('Backdrop: package field ' + k + ' skipped: ' + error); }
+    }
+    try { send(m, 'setObject:forKey:', send(klass('NSNumber'), 'numberWithDouble:', now() / 1000), 'installed'); }
+    catch (error) { log('Backdrop: package field installed skipped: ' + error); }
+    return step('package write ' + id + '.json', () => {
+      const path = dir + '/' + id + '.json';
+      const out = send(klass('NSJSONSerialization'), 'dataWithJSONObject:options:error:', m, 0, null);
+      if (!out) throw new Error('the package cannot be serialised');
+      if (!send(out, 'writeToFile:atomically:', path, true)) throw new Error('writeToFile returned false');
+      if (textOf(send(readPackage(path), 'objectForKey:', 'id')) !== id) throw new Error('the saved id does not match');
+    });
+  }
+  // The switch is NSUserDefaults of JinSB's domain, key 'tweak.<identifier>'.
   function enableInJinSB(id) {
-    try {
-      const home = jinsbHome(); if (!home) return false;
-      const prefsDir = home + '/Library/Preferences';
-      // JinSB's own plist: the switch for a tweak lives under 'tweak.<identifier>'.
-      const path = prefsDir + '/' + jinsbBundle() + '.plist';
-      try { if (!read(klass('NSFileManager').defaultManager(), 'fileExistsAtPath:', path)) return false; } catch (_) { return false; }
-      const d = klass('NSMutableDictionary').dictionaryWithContentsOfFile_(path); if (!d) return false;
-      read(d, 'setObject:forKey:', klass('NSNumber').numberWithBool_(true), 'tweak.' + id);
-      return !!read(d, 'writeToFile:atomically:', path, true);
-    } catch (_) { return false; }
+    const home = jinsbHome();
+    if (!home) { log('Backdrop: switch failed: no JinSB folder'); return false; }
+    const bundle = jinsbBundle(), key = 'tweak.' + id;
+    const path = home + '/Library/Preferences/' + bundle + '.plist';
+    log('Backdrop: switch ' + key + ' in domain ' + bundle);
+    const set = d => {
+      if (!d) throw new Error('no NSUserDefaults');
+      send(d, 'setBool:forKey:', true, key);
+      send(d, 'synchronize');
+    };
+    // SpringBoard's plain suite can land in /var/mobile/Library/Preferences, which a sandboxed app
+    // does not read, so the domain is also opened with JinSB's container.
+    const inContainer = step('switch via container defaults', () => {
+      const raw = send(klass('NSUserDefaults'), 'alloc');
+      if (!has(raw, '_initWithSuiteName:container:')) throw new Error('_initWithSuiteName:container: is not available');
+      set(send(raw, '_initWithSuiteName:container:', bundle, send(klass('NSURL'), 'fileURLWithPath:', home)));
+    });
+    const inSuite = step('switch via suite defaults', () => {
+      set(send(send(klass('NSUserDefaults'), 'alloc'), 'initWithSuiteName:', bundle));
+    });
+    // cfprefsd saves with a delay; the file in JinSB's container shows where the key really went.
+    const saved = () => {
+      const d = read(klass('NSDictionary'), 'dictionaryWithContentsOfFile:', path);
+      return /^(1|true|yes)$/i.test(textOf(read(d, 'objectForKey:', key)));
+    };
+    after(1.5, () => safe(() => {
+      if (saved()) { log('Backdrop: switch is in JinSB plist: yes'); return; }
+      log('Backdrop: switch is in JinSB plist: no, writing the file');
+      step('switch via plist file', () => {
+        const d = send(klass('NSMutableDictionary'), 'dictionaryWithContentsOfFile:', path);
+        if (!d) throw new Error('no file at ' + path);
+        send(d, 'setObject:forKey:', send(klass('NSNumber'), 'numberWithBool:', true), key);
+        if (!send(d, 'writeToFile:atomically:', path, true)) throw new Error('writeToFile returned false');
+      });
+    }));
+    return inContainer || inSuite;
+  }
+  function notifySources() {
+    return step('SourcesChanged posted', () => {
+      send(send(klass('NSNotificationCenter'), 'defaultCenter'), 'postNotificationName:object:', 'SourcesChanged', null);
+    });
   }
   function addAppFor(bundle) {
     const dir = installedDir(); if (!dir) { log('Backdrop: JinSB folder is not available (no container has the installed package)'); return false; }
-    try {
-      const data = read(klass('NSData'), 'dataWithContentsOfFile:', dir + '/com.vityaig1.backdrop.json');
-      if (!data) { note(new Error('the installed Backdrop package was not found')); return false; }
-      const own = read(klass('NSJSONSerialization'), 'JSONObjectWithData:options:error:', data, 0, null);
-      if (!own) { note(new Error('the installed Backdrop package cannot be read')); return false; }
-      const id = appId(bundle), m = klass('NSMutableDictionary').dictionaryWithDictionary_(own);
-      if (!m) return false;
-      read(m, 'setObject:forKey:', id, 'id');
-      read(m, 'setObject:forKey:', bundle, 'app');
-      read(m, 'setObject:forKey:', klass('NSNumber').numberWithDouble_(now() / 1000), 'installed');
-      const out = read(klass('NSJSONSerialization'), 'dataWithJSONObject:options:error:', m, 0, null);
-      if (!out) { note(new Error('the package for the app cannot be built')); return false; }
-      if (!read(out, 'writeToFile:atomically:', dir + '/' + id + '.json', true)) { note(new Error('the package for the app cannot be saved')); return false; }
-      const on = enableInJinSB(id);
-      log('Backdrop: added to ' + bundle + (on ? ' (on)' : ' (switch it on in JinSB Apps)'));
-      return true;
-    } catch (error) { note(error); return false; }
+    log('Backdrop: inject into ' + bundle + ', folder ' + dir);
+    const id = appId(bundle);
+    if (!writePackage(dir, bundle, id)) return false;
+    let on = false;
+    try { on = enableInJinSB(id); } catch (error) { log('Backdrop: switch failed: ' + error); }
+    notifySources();
+    log('Backdrop: added to ' + bundle + (on ? ' (on)' : ' (switch it on in JinSB Apps)'));
+    return true;
   }
 
   // ---------- settings screen ----------
@@ -752,7 +831,8 @@
     try {
       const C = newClass('VIGBackdropActions', 'NSObject', {
         [ACTION]: ['v@:@', (self, orig, sender) => after(0.001, () => safe(() => dispatch(sender)))],
-        'vigBackdropPan:': ['v@:@', (self, orig, sender) => safe(() => onPan(sender))]
+        'vigBackdropPan:': ['v@:@', (self, orig, sender) => safe(() => onPan(sender))],
+        'vigBackdropSheetPan:': ['v@:@', (self, orig, sender) => safe(() => onSheetPan(sender))]
       });
       actions = C.alloc().init();
     } catch (error) { note(error); }
@@ -882,9 +962,10 @@
     after(0.03, () => safe(() => { if (panel && panel.ctl === ctl) renderPanel(true); }));
     hideWin();
   }
-  function closePanel() {
+  function closePanel(instant) {
     const P = panel; if (!P) return;
     panel = null; preview = null;
+    if (P.mode === 'apply') { closeSheet(P, instant === true); return; }
     safe(() => { if (P.ctl.presentingViewController()) P.ctl.dismissViewControllerAnimated_completion_(true, null); });
     after(0.15, () => safe(probe));
   }
@@ -1049,8 +1130,8 @@
   }
   function applyForApp(bundle) {
     if (!bundle) { log('Backdrop: Inject Backdrop works on an app icon'); return; }
-    if (!appAdded(bundle)) addAppFor(bundle);
-    const info = installedApps().find(a => a.id === bundle);
+    safe(() => addAppFor(bundle));
+    const info = safe(() => installedApps().find(a => a.id === bundle));
     const name = info ? info.name : bundle;
     after(0.45, () => safe(() => showApplyDialog(name, bundle)));
   }
@@ -1112,63 +1193,131 @@
     parent.addSubview_(l);
     return l;
   }
+  // A bottom card in its own window (level 1999). The window covers the screen, so no touch reaches the icons.
+  // UISheetPresentationController is not used: a detent with the content's height needs a block.
+  const spring = t => t >= 1 ? 1 : 1 - Math.exp(-6.5 * t) * Math.cos(8 * t);
+  function ensureSheetWindow(scene) {
+    if (sheetWin) {
+      if (has(sheetWin, 'setWindowScene:')) sheetWin.setWindowScene_(scene);
+      return true;
+    }
+    const w = klass('UIWindow').alloc().initWithWindowScene_(scene);
+    const page = klass('UIViewController').alloc().init();
+    if (!w || !page) return false;
+    w.setBackgroundColor_(klass('UIColor').clearColor());
+    if (has(w, 'setOpaque:')) w.setOpaque_(false);
+    w.setWindowLevel_(1999);
+    w.setRootViewController_(page);
+    w.setHidden_(true);
+    sheetWin = w; sheetRoot = page.view();
+    return !!sheetRoot;
+  }
   function showApplyDialog(name, bundle) {
-    if (panel) closePanel();
+    if (panel) closePanel(true);
     const h = home();
     if (!h) { log('Backdrop: open the Home Screen to see the Inject steps'); return; }
-    if (h.controller && h.controller.presentedViewController && h.controller.presentedViewController()) return;
-    const ctl = klass('UIViewController').alloc().init();
-    if (!ctl) return;
     setupActions();
-    // A page sheet: a small rounded card with the Home Screen behind it, not a full-screen take-over.
-    ctl.setModalPresentationStyle_(4);
-    if (has(ctl, 'setModalInPresentation:')) ctl.setModalInPresentation_(true);
-    const view = ctl.view();
-    if (!view) return;
-    panel = { ctl, view, actions: [], scroll: null, mode: 'apply' };
-    h.controller.presentViewController_animated_completion_(ctl, true, null);
-    after(0.03, () => safe(() => { if (panel && panel.ctl === ctl) renderApply(name, bundle, true); }));
+    const screen = read(h.scene, 'screen'), b = read(screen, 'bounds');
+    if (Array.isArray(b) && b.length >= 4) { viewW = Number(b[2]) || viewW; viewH = Number(b[3]) || viewH; }
+    if (!viewW || !viewH || !ensureSheetWindow(h.scene)) { log('Backdrop: the Inject card window is not available'); return; }
+    sheetWin.setFrame_([0, 0, viewW, viewH]);
+    sheetRoot.setFrame_([0, 0, viewW, viewH]);
+    panel = { actions: [], mode: 'apply' };
+    try { renderApply(name, bundle); }
+    catch (error) { note(error); closePanel(true); return; }
+    sheetWin.setHidden_(false);
     hideWin();
+    log('Backdrop: Inject card shown');
   }
-  function renderApply(name, bundle, entrance) {
-    const P = panel; if (!P) return;
-    const st = settings(), pal = THEME[st.theme];
-    if (P.scroll) safe(() => P.scroll.removeFromSuperview());
-    preview = null; P.actions = [];
-    // A sheet has its own bounds, smaller than the screen.
-    let W = viewW, H = viewH;
-    try { const b = P.view.bounds(); if (b && b[2] > 120 && b[3] > 120) { W = b[2]; H = b[3]; } } catch (_) {}
-    const M = 16, cw = W - M * 2;
-    P.view.setBackgroundColor_(rgba(pal.bg, 1));
-    const scroll = klass('UIScrollView').alloc().initWithFrame_([0, 0, W, H]);
-    scroll.setShowsVerticalScrollIndicator_(false);
-    scroll.setBackgroundColor_(rgba(pal.bg, 1));
-    P.view.addSubview_(scroll); P.scroll = scroll;
-    const top = 26;
-    text(scroll, 'Inject Backdrop', [M + 6, top, W - 140, 34], 26, 0.35, pal.on);
-    text(scroll, name, [M + 6, top + 36, W - 160, 20], 13, 0, pal.onVar);
-    pill(scroll, [W - M - 76, top + 4, 76, 36], 'Done', pal.surface2, pal.accent, closePanel);
-    const y = top + 74;
-    const c = card(scroll, [M, y, cw, 424], pal);
-    text(c, 'One more step', [20, 18, cw - 40, 26], 19, 0.3, pal.on);
-    const listed = appAdded(bundle);
-    para(c, (listed ? 'Backdrop is now listed for ' + name + '. It starts working inside the app after you Inject it in JinSB:'
-      : 'JinSB was not found on this device, so the package could not be added. Add the source to JinSB first:'),
-      [20, 52, cw - 40, 84], 13.5, pal.onVar);
-    para(c, '1. Open JinSB and go to the Apps tab.\n2. Find ' + name + ' and turn the Backdrop switch on.\n3. Tap Inject.',
-      [20, 140, cw - 40, 88], 15, pal.on);
-    const box = klass('UIView').alloc().initWithFrame_([14, 238, cw - 28, 104]);
-    box.setBackgroundColor_(rgba(pal.surface2, 1)); round(box, 20);
-    c.addSubview_(box);
-    para(box, 'The gesture stays in the app until it is closed. After a respring, tap Inject again. Until then Backdrop keeps working on the Home Screen.',
-      [16, 12, cw - 60, 84], 13, pal.onVar);
-    pill(c, [14, 356, cw - 28, 48], "Alright I'll do it!", pal.accent, pal.onAccent, closePanel);
-    scroll.setContentSize_([W, y + 424 + 26]);
-    if (entrance) {
-      scroll.setAlpha_(0);
-      const f = scroll.frame();
-      tween(300, e => { scroll.setAlpha_(e); scroll.setFrame_([0, mix(f[1] + 18, f[1], e), W, f[3]]); }, easeOut);
+  function renderApply(name, bundle) {
+    const P = panel;
+    const pal = THEME[settings().theme], W = viewW, H = viewH;
+    const M = 20, cw = W - M * 2;
+    const bottom = Math.max(16, safeBottom), full = 450 + bottom;
+    const height = Math.min(full, H - Math.max(safeTop, 47) - 10);
+    const V = klass('UIView');
+    const box = V.alloc().initWithFrame_([0, 0, W, H]);
+    sheetRoot.addSubview_(box); P.box = box;
+    const dim = V.alloc().initWithFrame_([0, 0, W, H]);
+    dim.setBackgroundColor_(rgba([0, 0, 0], 1)); dim.setAlpha_(0);
+    box.addSubview_(dim); P.dim = dim;
+    const outside = klass('UIButton').buttonWithType_(0);
+    outside.setFrame_([0, 0, W, H]);
+    box.addSubview_(outside); register(outside, closePanel);
+    // The card reaches below the screen: only its top corners show, and the spring never opens a gap.
+    const sheet = V.alloc().initWithFrame_([0, H, W, height + 60]);
+    sheet.setBackgroundColor_(rgba(pal.bg, 1)); round(sheet, 28); sheet.setClipsToBounds_(true);
+    box.addSubview_(sheet);
+    P.sheet = sheet; P.y = H; P.top = H - height; P.height = height;
+    let body = sheet;
+    if (height < full) {
+      // A short screen: the content scrolls under the grabber.
+      body = klass('UIScrollView').alloc().initWithFrame_([0, 20, W, height - 20]);
+      body.setContentSize_([W, full - 20]);
+      sheet.addSubview_(body);
     }
+    const o = body === sheet ? 0 : -20;
+    const grab = V.alloc().initWithFrame_([(W - 36) / 2, 10, 36, 5]);
+    grab.setBackgroundColor_(rgba(pal.track, 1)); round(grab, 2.5);
+    sheet.addSubview_(grab);
+    text(body, 'Inject Backdrop', [M, o + 28, cw, 34], 26, 0.35, pal.on);
+    text(body, name, [M, o + 64, cw, 20], 13, 0, pal.onVar);
+    const listed = appAdded(bundle);
+    para(body, (listed ? 'Backdrop is now listed for ' + name + '. It starts working inside the app after you Inject it in JinSB:'
+      : 'JinSB was not found on this device, so the package could not be added. Add the source to JinSB first:'),
+      [M, o + 92, cw, 60], 13.5, pal.onVar);
+    para(body, '1. Open JinSB and go to the Apps tab.\n2. Find ' + name + ' and turn the Backdrop switch on.\n3. Tap Inject.',
+      [M, o + 160, cw, 98], 15, pal.on);
+    const info = V.alloc().initWithFrame_([M - 4, o + 270, cw + 8, 96]);
+    info.setBackgroundColor_(rgba(pal.surface2, 1)); round(info, 20);
+    body.addSubview_(info);
+    para(info, 'The gesture stays in the app until it is closed. After a respring, tap Inject again. Until then Backdrop keeps working on the Home Screen.',
+      [14, 8, cw - 20, 80], 13, pal.onVar);
+    pill(body, [M - 4, o + 384, cw + 8, 50], "Alright I'll do it!", pal.accent, pal.onAccent, closePanel);
+    const Pan = klass('UIPanGestureRecognizer');
+    const pan = Pan && actions ? Pan.alloc().initWithTarget_action_(actions, 'vigBackdropSheetPan:') : null;
+    if (pan) sheet.addGestureRecognizer_(pan);
+    tween(460, e => {
+      if (panel !== P || P.dragged) return;
+      moveSheet(P, mix(H, P.top, e));
+    }, spring);
+    tween(240, e => { if (panel === P && !P.dragged) dim.setAlpha_(0.45 * e); }, easeOut);
+  }
+  function moveSheet(P, y) {
+    P.y = y;
+    P.sheet.setFrame_([0, y, viewW, P.height + 60]);
+  }
+  function onSheetPan(sender) {
+    const P = panel; if (!P || P.mode !== 'apply' || !sender) return;
+    const st = Number(read(sender, 'state'));
+    const tr = read(sender, 'translationInView:', sheetRoot);
+    const dy = Array.isArray(tr) ? Number(tr[1]) || 0 : 0;
+    if (st === 1 || st === 2) {
+      P.dragged = true;
+      const d = Math.max(0, dy);
+      moveSheet(P, P.top + d);
+      P.dim.setAlpha_(0.45 * (1 - clamp(d / P.height, 0, 1)));
+    } else if (st >= 3) {
+      const vel = read(sender, 'velocityInView:', sheetRoot);
+      const vy = Array.isArray(vel) ? Number(vel[1]) || 0 : 0;
+      if (st === 3 && (dy > 110 || (dy > 20 && vy > 700))) { closePanel(); return; }
+      const from = P.y, alpha = Number(P.dim.alpha());
+      tween(320, e => { if (panel !== P) return; moveSheet(P, mix(from, P.top, e)); P.dim.setAlpha_(mix(alpha, 0.45, clamp(e, 0, 1))); }, spring);
+    }
+  }
+  function closeSheet(P, instant) {
+    let gone = false;
+    const finish = () => {
+      if (gone) return; gone = true;
+      safe(() => P.box.removeFromSuperview());
+      // A newer card may already use the window.
+      if (!panel || panel.mode !== 'apply') safe(() => sheetWin.setHidden_(true));
+      safe(probe);
+    };
+    if (instant || !P.sheet) { finish(); return; }
+    const from = P.y, alpha = Number(P.dim.alpha());
+    tween(220, e => { moveSheet(P, mix(from, viewH, e)); P.dim.setAlpha_(alpha * (1 - e)); }, easeInOut, finish);
+    after(0.5, () => safe(finish));
   }
 
   // ---------- start ----------
