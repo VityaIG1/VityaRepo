@@ -24,6 +24,7 @@
   const easeOut = t => 1 - Math.pow(1 - clamp(t, 0, 1), 3);
   const easeInOut = t => { t = clamp(t, 0, 1); return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; };
   const easeBack = t => { t = clamp(t, 0, 1); const c = 1.4; return 1 + (c + 1) * Math.pow(t - 1, 3) + c * Math.pow(t - 1, 2); };
+  const easeIn = t => { const x = clamp(t, 0, 1); return x * x * x; };
   const now = () => Date.now();
   const wave = t => Math.sin(Math.PI * clamp(t, 0, 1));
 
@@ -246,18 +247,21 @@
       if (L.lobes) for (const v of L.lobes) { v.setHidden_(true); v.setAlpha_(0); }
       return;
     }
-    // The cookie keeps its round Material 3 shape: it never stretches sideways while dragging.
-    const stretch = 1;
+    // While dragging the cookie stays round; only the release animation squashes it (m.sx) and pulls the
+    // lobes in (m.spread), so it can be swallowed by the edge instead of fading away.
+    const stretch = m.sx === undefined ? 1 : Math.max(0.04, m.sx);
+    const spread = m.spread === undefined ? 1 : Math.max(0, m.spread);
+    const ringMul = m.ringR === undefined ? 1 : Math.max(0.2, m.ringR);
     const body = rgba(pal.dropFill, pal.dropFill[3]);
     const ringOn = m.ring > 0.02, pad = Math.max(2, r * 0.16);
     L.ring.setHidden_(!ringOn); L.ring.setAlpha_(ringOn ? m.alpha * clamp(m.ring, 0, 1) : 0);
     if (ringOn) {
-      const rr = r + pad;
+      const rr = (r + pad) * ringMul;
       L.ring.setBackgroundColor_(rgba(pal.accent, 1));
       L.ring.setFrame_([cx - rr, cy - rr, rr * 2, rr * 2]);
       L.ring.layer().setCornerRadius_(rr);
     }
-    const orbit = r * 0.62, lobeR = r * 0.4, core = r * 0.68;
+    const orbit = r * 0.62 * spread, lobeR = r * 0.4 * (0.45 + 0.55 * Math.min(1, spread)), core = r * 0.68;
     L.drop.setHidden_(false); L.drop.setAlpha_(m.alpha);
     L.drop.setBackgroundColor_(body);
     L.drop.setFrame_([cx - core * stretch, cy - core, core * stretch * 2, core * 2]);
@@ -322,21 +326,44 @@
     const T = now(), R = dropRadius();
     const appear = easeOut(clamp((T - g.t0) / 160, 0, 1)), pn = clamp(g.p, 0, 1), sp = clamp(g.v / 1300, 0, 1);
     const pulse = g.armT ? wave((T - g.armT) / 240) : 0;
-    const r = R * (0.55 + 0.45 * appear) * (0.86 + 0.18 * Math.min(1.2, g.p)) * (1 + 0.05 * sp) * (g.grow + 0.08 * pulse);
+    const shrink = g.shrink === undefined ? 1 : g.shrink;
+    const r = R * (0.55 + 0.45 * appear) * (0.86 + 0.18 * Math.min(1.2, g.p)) * (1 + 0.05 * sp) * (g.grow + 0.08 * pulse) * shrink;
     const reach = Math.abs(g.cx - g.edge);
     const D = Math.max(r * 1.02, Math.min(reach - r * 0.12, r * (2.6 + 1.0 * sp + 0.7 * pn)));
     paint({
       layers, cx: g.cx, cy: g.cy, r, D, dir: g.dir, alpha: g.alpha, ring: g.ring,
+      sx: g.sx, spread: g.spread, ringR: g.ringR,
       half: r * clamp(0.42 + 0.16 * pn + 0.14 * sp, 0.42, 0.82), wing: r * (0.3 + 0.12 * pn), lw: Math.max(2.5, r * (0.17 + 0.05 * pn))
     });
   }
   function releaseStep(t) {
-    const q = clamp((t - g.rt) / (g.phase === 'commit' ? 170 : 200), 0, 1), e = easeOut(q);
-    if (g.phase === 'commit') {
-      g.alpha = mix(1, 0, e); g.grow = 1 + 0.22 * wave(q); g.p = mix(g.p0, Math.min(1.3, g.p0 + 0.12), e);
+    const commit = g.phase === 'commit';
+    const q = clamp((t - g.rt) / (commit ? 300 : 270), 0, 1);
+    if (commit) {
+      // Go back: the cookie swells for a moment, then the edge pulls it in. It is squashed flat against the
+      // edge, its lobes collapse into the core and the ring spreads out — it vanishes by leaving the screen,
+      // not by fading, so nothing turns into a flat dissolve.
+      const pull = clamp((q - 0.16) / 0.84, 0, 1), e = easeInOut(pull), run = easeIn(pull);
+      g.grow = 1 + 0.12 * wave(clamp(q / 0.3, 0, 1));
+      g.p = mix(g.p0, 1.25, clamp(q * 1.7, 0, 1));
+      g.cx = mix(g.c0, g.edge + g.dir * dropRadius() * 0.08, e);
+      g.sx = mix(1, 0.1, run);
+      g.spread = mix(1, 0.08, e);
+      g.shrink = mix(1, 0.34, e);
+      g.ring = clamp(1 - pull * 1.7, 0, 1);
+      g.ringR = 1 + 1.7 * easeOut(pull);
+      g.alpha = q < 0.88 ? 1 : 1 - clamp((q - 0.88) / 0.12, 0, 1);
     } else {
-      const home = dropRadius() * 0.45;
-      g.cx = mix(g.c0, g.edge + g.dir * home, e); g.p = mix(g.p0, 0, e); g.alpha = Math.max(0, g.a0) * (1 - e * e);
+      // Not far enough: it springs back to the edge with a short squash, then it is gone.
+      const e = easeBack(q), home = dropRadius() * 0.45;
+      g.cx = mix(g.c0, g.edge + g.dir * home, e);
+      g.p = mix(g.p0, 0, q);
+      g.sx = mix(1, 0.6, wave(clamp(q * 1.25, 0, 1)));
+      g.spread = 1;
+      g.ring = clamp(1 - q * 1.4, 0, 1);
+      g.ringR = 1;
+      g.shrink = 1;
+      g.alpha = q < 0.66 ? Math.max(0, g.a0) : Math.max(0, g.a0) * (1 - (q - 0.66) / 0.34);
     }
     render();
     if (q >= 1) finishGesture();
@@ -362,7 +389,8 @@
     g = {
       dir, edge, draw: !!config.animation, x0: p[0], y0: p[1], fx: p[0], fy: p[1], lx: p[0], lt: now(), v: 0,
       cx: edge + dir * R * 0.62, cy: clamp(p[1], safeTop + R * 1.1, viewH - safeBottom - R * 1.1),
-      p: 0, phase: 'drag', t0: now(), armT: 0, ring: 0, grow: 1, alpha: 0, armed: false
+      p: 0, phase: 'drag', t0: now(), armT: 0, ring: 0, grow: 1, alpha: 0, armed: false,
+      sx: 1, spread: 1, shrink: 1, ringR: 1
     };
     startDriver();
     if (g.draw) render();
@@ -916,21 +944,24 @@
   // ---------- Inject Backdrop from the Home Screen ----------
   const SHORTCUT = 'com.vityaig1.backdrop.apply';
   let hookedShortcuts = false, hookLogged = false, hookTries = 0;
+  const said = Object.create(null);
+  function logOnce(what) { if (said[what]) return; said[what] = true; log('Backdrop: ' + what); }
 
   function typeOf(item) { try { return item && has(item, 'type') ? String(item.type() || '') : ''; } catch (_) { return ''; } }
   function shortcutItem() {
-    const I = klass('SBSApplicationShortcutItem'); if (!I) return null;
+    const I = klass('SBSApplicationShortcutItem');
+    if (!I) { logOnce('no SBSApplicationShortcutItem'); return null; }
     let item = null;
-    try { item = I.alloc().init(); } catch (_) {}
-    if (!item) return null;
-    safe(() => { if (has(item, 'setLocalizedTitle:')) item.setLocalizedTitle_('Inject Backdrop'); });
-    safe(() => { if (has(item, 'setType:')) item.setType_(SHORTCUT); });
+    try { item = I.alloc().init(); } catch (error) { note(error); }
+    if (!item) { logOnce('SBSApplicationShortcutItem will not init'); return null; }
+    try { item.setType_(SHORTCUT); } catch (error) { note(error); }
+    try { item.setLocalizedTitle_('Inject Backdrop'); } catch (error) { note(error); }
     // A system symbol is what the Home Screen menu shows best; the PNG arrow stays as a fallback.
     const Sys = klass('SBSApplicationShortcutSystemIcon');
     let icon = null;
-    if (Sys) { try { icon = Sys.alloc().initWithSystemImageName_('arrow.uturn.backward'); } catch (_) {} }
+    if (Sys) { try { icon = Sys.alloc().initWithSystemImageName_('arrow.uturn.backward'); } catch (error) { note(error); } }
     if (!icon) icon = shortcutIcon();
-    if (icon) safe(() => { if (has(item, 'setIcon:')) item.setIcon_(icon); });
+    if (icon) { try { item.setIcon_(icon); } catch (error) { note(error); } }
     return item;
   }
   // A tiny white arrow, base64: SBSApplicationShortcutCustomImageIcon takes exactly this.
@@ -962,17 +993,19 @@
     } catch (_) {}
     return '';
   }
-  function withApply(base) {
+  let menuAsks = 0;
+  function withApply(base, iconView) {
     if (!config || !config.enabled || inApp()) return base;
-    const items = toList(base);
+    const items = toList(base), bundle = appBundleOf(iconView);
+    if (menuAsks < 3) { menuAsks++; log('Backdrop: menu for ' + (bundle || 'an icon') + ', ' + items.length + ' item(s)'); }
+    if (!bundle) return base;
     for (const it of items) if (typeOf(it) === SHORTCUT) return base;
     const item = shortcutItem(); if (!item) return base;
-    let arr = null;
-    try {
-      arr = base ? klass('NSMutableArray').arrayWithArray_(base) : klass('NSMutableArray').array();
-      if (arr) arr.addObject_(item);
-    } catch (_) { arr = null; }
-    return arr || base;
+    // A script array goes back to SpringBoard as an NSArray; a real one takes the new item itself.
+    if (Array.isArray(items)) return items.concat([item]);
+    try { if (has(base, 'arrayByAddingObject:')) return base.arrayByAddingObject_(item); } catch (error) { note(error); }
+    try { const arr = klass('NSMutableArray').arrayWithArray_(base); arr.addObject_(item); return arr; } catch (error) { note(error); }
+    return base;
   }
   function activateApply(item, iconView) {
     if (typeOf(item) !== SHORTCUT) return false;
